@@ -140,11 +140,11 @@
 <script>
     function flutterLoginApp() {
         return {
-            nik: '',
+            nik: '{{ old('nik', '') }}',
             pin: '',
             isLoading: false,
-            errorMessage: null,
-            hasErrorShake: false,
+            errorMessage: @if($errors->any()) '{!! addslashes($errors->first()) !!}' @else null @endif,
+            hasErrorShake: @if($errors->any()) true @else false @endif,
 
             init() {
                 // Focus NIK input on start
@@ -219,6 +219,7 @@
                         headers: {
                             'Accept': 'application/json, text/html, */*',
                             'X-Requested-With': 'XMLHttpRequest',
+                            'X-CSRF-TOKEN': '{{ csrf_token() }}',
                         },
                         body: formData,
                     });
@@ -226,15 +227,27 @@
                     this.isLoading = false;
 
                     if (res.ok || res.redirected) {
-                        window.location.href = "{{ route('web.dashboard') }}";
-                    } else {
-                        let errText = 'NIK atau PIN yang Anda masukkan tidak sesuai.';
                         try {
                             const json = await res.json();
-                            if (json.errors && json.errors.nik) {
-                                errText = json.errors.nik[0];
+                            if (json && json.redirect) {
+                                window.location.href = json.redirect;
+                                return;
+                            }
+                        } catch(e) {}
+                        window.location.href = "{{ route('web.dashboard') }}";
+                    } else if (res.status === 419) {
+                        // Sesi kadaluarsa, muat ulang halaman untuk mendapatkan token CSRF segar
+                        window.location.reload();
+                    } else {
+                        let errText = 'PIN Tidak Dikenali';
+                        try {
+                            const json = await res.json();
+                            if (json.errors && json.errors.pin) {
+                                errText = json.errors.pin[0];
                             } else if (json.message) {
                                 errText = json.message;
+                            } else if (json.errors && json.errors.nik) {
+                                errText = json.errors.nik[0];
                             }
                         } catch(e) {}
 

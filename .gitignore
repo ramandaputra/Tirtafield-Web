@@ -21,4 +21,6 @@ yarn-error.log
 /legacy_backup
 /public/uploads/*
 !/public/uploads/.gitkeep
+/bootstrap/cache/*.php
+/*.sql
 

@@ -235,6 +235,20 @@ class EmployeeController extends Controller
 
         $user->save();
 
+        // Sinkronisasi PIN ke tabel employee jika ada perubahan PIN
+        if ($request->filled('pin')) {
+            try {
+                \Illuminate\Support\Facades\DB::table('employee')
+                    ->where('pgw_nup', $user->nik)
+                    ->orWhere('id_user', $user->id)
+                    ->orWhere('userid_machine', $user->id)
+                    ->update([
+                        'pin'      => $user->pin,
+                        'password' => $user->pin,
+                    ]);
+            } catch (\Throwable $e) {}
+        }
+
         return response()->json([
             'success' => true,
             'message' => 'Data pegawai berhasil diperbarui.',

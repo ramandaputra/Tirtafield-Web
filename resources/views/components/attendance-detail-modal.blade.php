@@ -67,16 +67,39 @@
                             </template>
 
                             <!-- Review Status & Reviewer Info -->
-                            <template x-if="!detailData.isApproval && detailData.approval_status === 'approved'">
+                            <template x-if="detailData.resolved_role === 'staffPusimpel' || (detailData.review_notes && detailData.review_notes.includes('Staff Pusimpel')) || (detailData.reviewed_by && detailData.reviewed_by.includes('Staff Pusimpel'))">
+                                <div class="w-full px-2.5 py-1 rounded-lg text-[10.5px] font-bold bg-[#DCFCE7] text-[#16A34A] border border-emerald-300/50 flex items-center space-x-1.5">
+                                    <span class="material-symbols-rounded text-xs shrink-0 leading-none">verified</span>
+                                    <span class="truncate min-w-0">Otomatis Disetujui (Staff Pusimpel tidak memerlukan persetujuan)</span>
+                                </div>
+                            </template>
+                            <template x-if="!detailData.isApproval && detailData.approval_status === 'approved' && detailData.resolved_role !== 'staffPusimpel' && !(detailData.reviewed_by && detailData.reviewed_by.includes('Staff Pusimpel'))">
                                 <div class="w-full px-2.5 py-1 rounded-lg text-[10.5px] font-bold bg-[#DCFCE7] text-[#16A34A] border border-emerald-300/50 flex items-center space-x-1.5">
                                     <span class="material-symbols-rounded text-xs shrink-0 leading-none">check_circle</span>
                                     <span class="truncate min-w-0">Disetujui<span x-show="detailData.reviewed_at" x-text="' pada pukul ' + (detailData.reviewed_at.includes(' ') ? detailData.reviewed_at.split(' ')[1] : detailData.reviewed_at) + ' WIB'"></span> oleh <span x-text="detailData.reviewed_by || 'Direktur'"></span></span>
                                 </div>
                             </template>
+                            <template x-if="!detailData.isApproval && detailData.approval_status === 'approved' && detailData.review_notes && !['Disetujui oleh Admin', 'Disetujui oleh Superadmin'].includes(detailData.review_notes)">
+                                <div class="w-full px-2.5 py-1.5 rounded-lg text-[11px] bg-emerald-50 border border-emerald-200 text-emerald-900 font-medium flex items-start space-x-1.5">
+                                    <span class="material-symbols-rounded text-xs text-emerald-600 mt-0.5 shrink-0">check_circle</span>
+                                    <div class="truncate min-w-0">
+                                        <span class="font-bold">Catatan Persetujuan:</span> "<span x-text="detailData.review_notes"></span>"
+                                    </div>
+                                </div>
+                            </template>
+
                             <template x-if="!detailData.isApproval && detailData.approval_status === 'rejected'">
                                 <div class="w-full px-2.5 py-1 rounded-lg text-[10.5px] font-bold bg-[#FEE2E2] text-[#DC2626] border border-rose-300/50 flex items-center space-x-1.5">
                                     <span class="material-symbols-rounded text-xs shrink-0 leading-none">highlight_off</span>
                                     <span class="truncate min-w-0">Ditolak<span x-show="detailData.reviewed_at" x-text="' pada pukul ' + (detailData.reviewed_at.includes(' ') ? detailData.reviewed_at.split(' ')[1] : detailData.reviewed_at) + ' WIB'"></span> oleh <span x-text="detailData.reviewed_by || 'Direktur'"></span></span>
+                                </div>
+                            </template>
+                            <template x-if="!detailData.isApproval && detailData.approval_status === 'rejected' && detailData.review_notes">
+                                <div class="w-full px-2.5 py-1.5 rounded-lg text-[11px] bg-rose-50 border border-rose-200 text-rose-900 font-medium flex items-start space-x-1.5">
+                                    <span class="material-symbols-rounded text-xs text-rose-600 mt-0.5 shrink-0">cancel</span>
+                                    <div class="truncate min-w-0">
+                                        <span class="font-bold">Alasan Penolakan:</span> "<span x-text="detailData.review_notes"></span>"
+                                    </div>
                                 </div>
                             </template>
                         </div>
@@ -160,7 +183,7 @@
                 <!-- ========================================== -->
                 <!-- 4. ALASAN KETERLAMBATAN RESMI (JIKA TERLAMBAT) -->
                 <!-- ========================================== -->
-                <template x-if="detailData.isLate && detailData.lateReason">
+                <template x-if="detailData.isLate || detailData.lateReason">
                     <div>
                         <div class="flex items-center space-x-1.5 mb-1.5">
                             <span class="material-symbols-rounded text-base text-[#D97706]">warning</span>
@@ -178,7 +201,7 @@
                                 </div>
                                 <div class="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-[#FDE68A] border border-[#F59E0B]/50 text-[#92400E] text-[10.5px] font-extrabold">
                                     <span class="material-symbols-rounded text-[11px]">schedule</span>
-                                    <span x-text="detailData.lateMinutes ? (detailData.lateMinutes + ' Menit') : 'Terlambat'"></span>
+                                    <span x-text="detailData.lateMinutes ? (detailData.lateMinutes + ' Menit') : (detailData.status || 'Terlambat')"></span>
                                 </div>
                             </div>
 
@@ -189,7 +212,12 @@
                                     <span>Pernyataan / Alasan Karyawan:</span>
                                 </div>
                                 <div class="mt-1 text-[13.5px] font-bold text-[#78350F] leading-snug">
-                                    "<span x-text="detailData.lateReason"></span>"
+                                    <template x-if="detailData.lateReason">
+                                        <span>"<span x-text="detailData.lateReason"></span>"</span>
+                                    </template>
+                                    <template x-if="!detailData.lateReason">
+                                        <span class="italic text-slate-500 font-normal">Karyawan tidak mencantumkan alasan tertulis</span>
+                                    </template>
                                 </div>
                             </div>
 
@@ -297,7 +325,7 @@
 
             <!-- Modal Footer Actions -->
             <div class="p-3 border-t border-slate-100 bg-[#FAF8FF]">
-                <template x-if="detailData.isApproval">
+                <template x-if="detailData.isApproval && detailData.resolved_role !== 'staffPusimpel'">
                     <div class="grid grid-cols-2 gap-2">
                         <button type="button"
                             @click="detailModal = false; reviewApprovalModal(detailData.id, 'rejected', detailData.userName, detailData.tipe_pengajuan || detailData.slotTitle)"
@@ -314,7 +342,7 @@
                     </div>
                 </template>
 
-                <template x-if="!detailData.isApproval">
+                <template x-if="!detailData.isApproval || detailData.resolved_role === 'staffPusimpel'">
                     <button type="button" @click="detailModal = false"
                         class="w-full py-2.5 bg-[#00288E] hover:bg-[#001f70] text-white font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center justify-center space-x-1">
                         <span class="material-symbols-rounded text-base">close</span>

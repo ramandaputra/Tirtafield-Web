@@ -76,8 +76,8 @@ class DatabaseSeeder extends Seeder
                 'pin' => '123456',
                 'password' => '123456',
                 'role' => 'staffIT',
-                'department' => 'PUSIMPEL IT & System',
-                'position' => 'Superadmin Pusimpel',
+                'department' => 'Pusimpel',
+                'position' => 'Pusimpel',
                 'phone' => '081234567890',
                 'office_id' => 'hq',
                 'office_name' => 'Kantor Pusat Perumda Air Minum Tirta Kepri Tanjung Pinang',
@@ -140,6 +140,24 @@ class DatabaseSeeder extends Seeder
             ]
         );
 
+        User::updateOrCreate(
+            ['nik' => 'SP001'],
+            [
+                'name' => 'Staff Pusimpel',
+                'email' => 'staff.pusimpel@tirtakepri.co.id',
+                'pin' => '123456',
+                'password' => '123456',
+                'role' => 'staffPusimpel',
+                'department' => 'Pusimpel',
+                'position' => 'Staff Pusimpel',
+                'phone' => '081234567890',
+                'office_id' => 'hq',
+                'office_name' => 'Kantor Pusat Perumda Air Minum Tirta Kepri Tanjung Pinang',
+                'status_pegawai' => 'Karyawan Tetap',
+                'is_active' => true,
+            ]
+        );
+
         // 3. Seed Bidang & Seksi
         $bidangData = [
             [
@@ -184,12 +202,12 @@ class DatabaseSeeder extends Seeder
             ],
             [
                 'id' => 5,
-                'nama' => 'PUSIMPEL IT & System',
-                'kode' => 'PUSIMPEL_IT',
+                'nama' => 'Pusimpel',
+                'kode' => 'PUSIMPEL',
                 'urutan' => 5,
                 'seksi' => [
-                    ['nama' => 'Superadmin Pusimpel', 'kode' => 'SUPERADMIN_PUSIMPEL', 'urutan' => 1],
-                    ['nama' => 'Staff IT & Jaringan', 'kode' => 'STAFF_IT_JARINGAN', 'urutan' => 2],
+                    ['nama' => 'Pusimpel', 'kode' => 'PUSIMPEL', 'urutan' => 1],
+                    ['nama' => 'Staff Pusimpel', 'kode' => 'STAFF_PUSIMPEL', 'urutan' => 2],
                 ],
             ],
         ];

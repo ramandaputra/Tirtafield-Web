@@ -15,9 +15,22 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
+        $middleware->trustProxies(at: '*');
         $middleware->validateCsrfTokens(except: [
             'api/*',
             'api/*.php',
+            'tirtafield/api/*',
+            'tirtafield/api/*.php',
+            'login',
+            'tirtafield/login',
+            'portal-login',
+            'tirtafield/portal-login',
+            'iclock/*',
+            'iclock/cdata',
+            'tirtafield/iclock/*',
+            'tirtafield/iclock/cdata',
+            'lfingerprint/punch',
+            'tirtafield/lfingerprint/punch',
             'login.php',
             'attendance.php',
             'approval.php',

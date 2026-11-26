@@ -64,8 +64,15 @@ class User extends Authenticatable
         return $this->role === 'karyawan';
     }
 
+    public function isStaffPusimpel(): bool
+    {
+        return in_array($this->role, ['staffPusimpel', 'staff_pusimpel', 'Staff Pusimpel', 'staffpusimpel']);
+    }
+
     /**
-     * Verifikasi PIN / Password (mendukung plain text demo, bcrypt, & md5 legacy)
+     * Verifikasi PIN / Password
+     * Ketika pengguna/admin/superadmin mengubah PIN, hanya PIN baru (yang tersimpan di kolom pin)
+     * yang diakui. PIN lama dan default demo tidak boleh dan tidak dapat digunakan lagi.
      */
     public function verifySecret(?string $secret): bool
     {
@@ -75,32 +82,47 @@ class User extends Authenticatable
 
         $secret = trim($secret);
 
-        // 1. Cek kecocokan PIN langsung
-        if (!empty($this->pin) && $this->pin === $secret) {
-            return true;
+        // 1. Jika kolom PIN ada isinya, HANYA PIN aktif saat ini yang diakui.
+        //    PIN lama atau fallback default tidak berlaku jika berbeda dengan PIN aktif.
+        if (!empty($this->pin)) {
+            return (string)$this->pin === (string)$secret;
         }
 
-        // 2. Cek password hash bcrypt
-        if (Hash::check($secret, $this->password)) {
-            return true;
-        }
+        // 2. Fallback HANYA jika kolom PIN di database kosong (belum pernah diset)
+        if (!empty($this->password)) {
+            if ((string)$this->password === (string)$secret) {
+                return true;
+            }
 
-        // 3. Cek password plain text legacy
-        if ($this->password === $secret) {
-            return true;
-        }
+            if (md5($secret) === $this->password) {
+                return true;
+            }
 
-        // 4. Cek password md5 legacy
-        if (md5($secret) === $this->password) {
-            return true;
-        }
-
-        // 5. Fallback demo PIN
-        if ($secret === '123456') {
-            return true;
+            try {
+                if (Hash::check($secret, $this->password)) {
+                    return true;
+                }
+            } catch (\Throwable $e) {
+                // Abaikan jika bukan format bcrypt valid
+            }
         }
 
         return false;
+    }
+
+    public function getAvatarUrlAttribute($value): ?string
+    {
+        if (empty($value)) {
+            return null;
+        }
+        if (str_starts_with($value, 'http://') || str_starts_with($value, 'https://') || str_starts_with($value, 'data:')) {
+            return $value;
+        }
+        $trimmed = ltrim($value, '/');
+        if (str_starts_with($trimmed, 'tirtafield/')) {
+            $trimmed = substr($trimmed, 11);
+        }
+        return asset($trimmed);
     }
 
     /**

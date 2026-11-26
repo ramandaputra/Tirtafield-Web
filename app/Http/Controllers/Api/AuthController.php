@@ -46,15 +46,13 @@ class AuthController extends Controller
             ], 404);
         }
 
-        // Verifikasi PIN / Password jika diisi
-        if (!empty($pin)) {
-            if (!$user->verifySecret($pin)) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'PIN yang Anda masukkan salah. (Default PIN: 123456)',
-                    'data'    => null,
-                ], 401);
-            }
+        // Verifikasi PIN / Password
+        if (empty($pin) || !$user->verifySecret($pin)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'PIN Tidak Dikenali',
+                'data'    => null,
+            ], 401);
         }
 
         return response()->json([
@@ -118,7 +116,7 @@ class AuthController extends Controller
                     File::makeDirectory($uploadDir, 0777, true, true);
                 }
                 File::put($uploadDir . DIRECTORY_SEPARATOR . $fileName, file_get_contents($file->getRealPath()));
-                $user->avatar_url = '/uploads/avatars/' . $fileName;
+                $user->avatar_url = asset('uploads/avatars/' . $fileName);
             }
         } elseif ($request->filled('avatar_base64') || $request->filled('avatar_url') || $request->filled('photo')) {
             $rawAvatar = $request->input('avatar_base64') ?? $request->input('avatar_url') ?? $request->input('photo');
@@ -135,7 +133,7 @@ class AuthController extends Controller
                         File::makeDirectory($uploadDir, 0777, true, true);
                     }
                     File::put($uploadDir . DIRECTORY_SEPARATOR . $fileName, $decoded);
-                    $user->avatar_url = '/uploads/avatars/' . $fileName;
+                    $user->avatar_url = asset('uploads/avatars/' . $fileName);
                 }
             } elseif (!empty($rawAvatar)) {
                 $user->avatar_url = trim($rawAvatar);
@@ -145,8 +143,7 @@ class AuthController extends Controller
         // 2. PIN
         if ($request->filled('pin')) {
             if ($request->filled('old_pin')) {
-                $currentPin = $user->pin ?: '123456';
-                if (trim($request->input('old_pin')) !== (string)$currentPin) {
+                if (!$user->verifySecret(trim($request->input('old_pin')))) {
                     return response()->json([
                         'success' => false,
                         'message' => 'PIN lama tidak sesuai. Silakan periksa kembali.',
@@ -237,6 +234,20 @@ class AuthController extends Controller
                     ->where('pgw_nup', $user->nik)
                     ->orWhere('userid_machine', $user->id)
                     ->update(['avatar_url' => $user->avatar_url]);
+            } catch (\Throwable $e) {}
+        }
+
+        // Sinkronisasi PIN ke tabel employee jika ada
+        if ($request->filled('pin')) {
+            try {
+                DB::table('employee')
+                    ->where('pgw_nup', $user->nik)
+                    ->orWhere('id_user', $user->id)
+                    ->orWhere('userid_machine', $user->id)
+                    ->update([
+                        'pin'      => $user->pin,
+                        'password' => $user->pin,
+                    ]);
             } catch (\Throwable $e) {}
         }
 

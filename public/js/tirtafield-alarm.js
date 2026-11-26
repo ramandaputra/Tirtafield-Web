@@ -23,7 +23,8 @@ window.TirtafieldAlarm = {
         // Daftarkan Service Worker untuk integrasi notifikasi sistem operasi
         if ('serviceWorker' in navigator) {
             try {
-                this.swRegistration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+                const basePath = window.location.pathname.startsWith('/tirtafield') ? '/tirtafield/' : '/';
+                this.swRegistration = await navigator.serviceWorker.register(basePath + 'sw.js', { scope: basePath });
                 console.log('[Tirtafield] Service Worker terdaftar untuk Notifikasi & Layar Terkunci.');
 
                 navigator.serviceWorker.addEventListener('message', (event) => {
@@ -168,7 +169,7 @@ window.TirtafieldAlarm = {
      * - Layar Terkunci (Lock Screen Notification)
      * - Pusat Pemberitahuan (Notification Center / Drawer)
      */
-    async showDeviceNotification({ title, body, slotType = 'masuk', slotTitle = 'Presensi Masuk', url = '/dashboard' }) {
+    async showDeviceNotification({ title, body, slotType = 'masuk', slotTitle = 'Presensi Masuk', url = null }) {
         if (!('Notification' in window)) return false;
 
         if (Notification.permission !== 'granted') {
@@ -176,13 +177,17 @@ window.TirtafieldAlarm = {
             if (!granted) return false;
         }
 
+        const basePath = window.location.pathname.startsWith('/tirtafield') ? '/tirtafield' : '';
+        const targetUrl = url || `${basePath}/dashboard`;
+        const iconPath = `${basePath}/images/app.jpg`;
+
         const notifTitle = title || `⏰ ALARM PRESENSI: ${slotTitle.toUpperCase()}`;
         const notifBody = body || `Waktunya melakukan presensi ${slotTitle}! Buka aplikasi untuk verifikasi titik lokasi dan swafoto.`;
 
         const options = {
             body: notifBody,
-            icon: '/images/app.jpg',
-            badge: '/images/app.jpg',
+            icon: iconPath,
+            badge: iconPath,
             tag: `tirtafield-alarm-${slotType}`,
             renotify: true,
             requireInteraction: true, // WAJIB: Memastikan banner notifikasi tetap ada dan tampil di Layar Terkunci & Pusat Pemberitahuan
@@ -190,7 +195,7 @@ window.TirtafieldAlarm = {
             vibrate: [500, 200, 500, 200, 500],
             timestamp: Date.now(),
             data: {
-                url: url,
+                url: targetUrl,
                 slotType: slotType,
                 slotTitle: slotTitle,
                 time: new Date().toLocaleTimeString('id-ID')

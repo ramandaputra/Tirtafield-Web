@@ -30,6 +30,7 @@
                     <option value="karyawan" {{ $role === 'karyawan' ? 'selected' : '' }}>Karyawan</option>
                     <option value="direktur" {{ $role === 'direktur' ? 'selected' : '' }}>Direktur</option>
                     <option value="staffIT" {{ $role === 'staffIT' ? 'selected' : '' }}>Staff IT (Superadmin)</option>
+                    <option value="staffPusimpel" {{ $role === 'staffPusimpel' ? 'selected' : '' }}>Staff Pusimpel</option>
                 </select>
             </div>
             <div class="flex space-x-2">
@@ -64,6 +65,8 @@
                         <span class="px-2 py-0.5 text-[10px] font-bold bg-teal-50 text-roleStaffIT border border-teal-200 rounded-md">Staff IT</span>
                     @elseif ($emp->role === 'direktur')
                         <span class="px-2 py-0.5 text-[10px] font-bold bg-purple-50 text-roleDirektur border border-purple-200 rounded-md">Direktur</span>
+                    @elseif ($emp->role === 'staffPusimpel')
+                        <span class="px-2 py-0.5 text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200 rounded-md">Staff Pusimpel</span>
                     @else
                         <span class="px-2 py-0.5 text-[10px] font-bold bg-blue-50 text-roleKaryawan border border-blue-200 rounded-md">Karyawan</span>
                     @endif
@@ -143,6 +146,7 @@
                                 <option value="karyawan">Karyawan</option>
                                 <option value="direktur">Direktur</option>
                                 <option value="staffIT">Staff IT</option>
+                                <option value="staffPusimpel">Staff Pusimpel</option>
                             </select>
                         </div>
                         <div>
@@ -222,6 +226,7 @@
                                     <option value="karyawan">Karyawan</option>
                                     <option value="direktur">Direktur</option>
                                     <option value="staffIT">Staff IT</option>
+                                    <option value="staffPusimpel">Staff Pusimpel</option>
                                 </select>
                             </div>
                             <div>
@@ -306,7 +311,7 @@
         data.actor_role = 'staffIT';
 
         try {
-            const res = await fetch("/api/employees/" + data.id, {
+            const res = await fetch("{{ url('api/employees') }}/" + data.id, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -333,7 +338,7 @@
         }
 
         try {
-            const res = await fetch("/api/employees/" + id, {
+            const res = await fetch("{{ url('api/employees') }}/" + id, {
                 method: 'DELETE',
                 headers: {
                     'Content-Type': 'application/json',

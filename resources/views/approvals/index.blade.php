@@ -68,10 +68,21 @@
                     <span class="text-[10px] text-[#64748B]">Slot: {{ $item->slot_type }}</span>
                     @endif
                 </div>
-                <p class="text-[11px] text-[#131B2E] line-clamp-2 mt-1">{{ $item->catatan ?: 'Tanpa keterangan tambahan.' }}</p>
+                @if ($item->extra_notes)
+                <p class="text-[11px] text-[#131B2E] line-clamp-2 mt-1">Catatan: {{ $item->extra_notes }}</p>
+                @endif
+                @if ($item->is_late && $item->late_reason)
+                <div class="text-[10.5px] text-[#92400E] font-semibold truncate mt-1 flex items-center space-x-1 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200/80">
+                    <span class="material-symbols-rounded text-xs text-[#D97706] shrink-0">warning</span>
+                    <span class="truncate">Alasan Terlambat ({{ $item->late_minutes ? $item->late_minutes . ' Menit' : 'Terlambat' }}): "{{ $item->late_reason }}"</span>
+                </div>
+                @endif
                 @if ($item->review_notes)
-                <div class="text-[10.5px] text-purple-700 italic mt-1 pt-1 border-t border-purple-100">
-                    Catatan Review: "{{ $item->review_notes }}"
+                <div class="text-[10.5px] {{ $item->approval_status === 'rejected' ? 'text-rose-800 bg-rose-50 border-rose-200' : 'text-purple-800 bg-purple-50 border-purple-200' }} p-1.5 rounded-lg border mt-1 flex items-start space-x-1">
+                    <span class="material-symbols-rounded text-xs mt-0.5 shrink-0">{{ $item->approval_status === 'rejected' ? 'cancel' : 'rate_review' }}</span>
+                    <div>
+                        <span class="font-bold">{{ $item->approval_status === 'rejected' ? 'Alasan Penolakan:' : 'Catatan Review:' }}</span> "{{ $item->review_notes }}"
+                    </div>
                 </div>
                 @endif
             </div>
@@ -219,32 +230,37 @@
                              rawStatus.toLowerCase().includes('terlambat') || 
                              rawPurpose.toLowerCase().includes('terlambat');
 
-                let lateReason = '';
-                let lateMinutes = null;
-                let cleanPurpose = rawPurpose;
-
-                const bracketMatch = /\[TERLAMBAT(?:\s*\(?(\d+)\s*(?:mnt|menit|m)?\)?)?(?:\s*[-–:]\s*[^\]:]*)?[:\-–]?\s*([^\]]*)\]/i.exec(rawPurpose);
-                if (bracketMatch) {
-                    if (bracketMatch[1]) lateMinutes = parseInt(bracketMatch[1]);
-                    if (bracketMatch[2] && bracketMatch[2].trim()) lateReason = bracketMatch[2].trim();
-                }
-                if (!lateReason) {
-                    const simpleMatch = /\[TERLAMBAT[^\]]*\]\s*([^\[\n]+)/i.exec(rawPurpose);
-                    if (simpleMatch && simpleMatch[1] && simpleMatch[1].trim() && !simpleMatch[1].toLowerCase().includes('presensi lapangan')) {
-                        lateReason = simpleMatch[1].trim();
-                    }
-                }
-                if (lateMinutes === null) {
-                    const minsMatch = /\(?(\d+)\s*(?:mnt|menit)\)?/i.exec(rawPurpose) || /\(?(\d+)\s*(?:mnt|menit)\)?/i.exec(rawStatus);
+                let lateMinutes = record.lateMinutes || record.late_minutes || null;
+                if (!lateMinutes) {
+                    const minsMatch = /\(?(\d+)\s*(?:mnt|menit|m)\)?/i.exec(rawStatus) || /\(?(\d+)\s*(?:mnt|menit|m)\)?/i.exec(rawPurpose);
                     if (minsMatch) lateMinutes = parseInt(minsMatch[1]);
                 }
 
-                cleanPurpose = rawPurpose
-                    .replace(/\[TERLAMBAT[^\]]*\]\s*/gi, '')
-                    .replace(/\[(?:Presensi\s+(?:Lapangan|Kantor)[^\]]*)\]\s*/gi, '')
-                    .trim();
+                let lateReason = (record.lateReason || record.late_reason || '').trim();
+                if (!lateReason) {
+                    const insideColon = /\[TERLAMBAT[^\]]*?:\s*([^\]]+)\]/i.exec(rawPurpose);
+                    if (insideColon && insideColon[1].trim()) {
+                        lateReason = insideColon[1].trim();
+                    } else {
+                        const afterBracket = /\[TERLAMBAT[^\]]*\]\s*[:\-–]?\s*([^\[\n]+)/i.exec(rawPurpose);
+                        if (afterBracket && afterBracket[1].trim()) {
+                            const cand = afterBracket[1].trim();
+                            if (!cand.toLowerCase().includes('presensi operasional') && !cand.toLowerCase().includes('presensi lapangan')) {
+                                lateReason = cand;
+                            }
+                        }
+                    }
+                }
 
-                if (!lateReason && cleanPurpose && !cleanPurpose.toLowerCase().includes('presensi kehadiran operasional') && !cleanPurpose.toLowerCase().includes('presensi lapangan')) {
+                let cleanPurpose = (record.cleanPurpose || record.clean_purpose || '').trim();
+                if (!cleanPurpose) {
+                    cleanPurpose = rawPurpose
+                        .replace(/\[TERLAMBAT[^\]]*\]\s*/gi, '')
+                        .replace(/\[(?:Presensi\s+(?:Lapangan|Kantor)[^\]]*)\]\s*/gi, '')
+                        .trim();
+                }
+
+                if (!lateReason && isLate && cleanPurpose && !cleanPurpose.toLowerCase().includes('presensi kehadiran operasional') && !cleanPurpose.toLowerCase().includes('presensi lapangan')) {
                     lateReason = cleanPurpose;
                 }
                 if (!cleanPurpose) {

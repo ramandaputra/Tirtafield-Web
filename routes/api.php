@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\BidangController;
 use App\Http\Controllers\Api\EmployeeController;
 use App\Http\Controllers\Api\OfficeController;
 use App\Http\Controllers\Api\SettingController;
+use App\Http\Controllers\FingerprintSimulationController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -14,6 +15,10 @@ use Illuminate\Support\Facades\Route;
 | RESTful API Routes (Modern Laravel Structure)
 |--------------------------------------------------------------------------
 */
+
+Route::get('/foto-absen/{year}/{month}/{filename}', function ($year, $month, $filename) {
+    return \App\Services\AttendancePhotoService::servePhotoResponse($year, $month, $filename);
+})->name('api.foto.absen');
 
 Route::prefix('auth')->group(function () {
     Route::match(['GET', 'POST'], '/login', [AuthController::class, 'login'])->name('api.auth.login');
@@ -30,8 +35,16 @@ Route::prefix('attendance')->group(function () {
 
 Route::prefix('approvals')->group(function () {
     Route::get('/', [ApprovalController::class, 'list'])->name('api.approvals.list');
+    Route::get('/list', [ApprovalController::class, 'list'])->name('api.approvals.list_alias');
     Route::post('/submit', [ApprovalController::class, 'submit'])->name('api.approvals.submit');
     Route::post('/review', [ApprovalController::class, 'review'])->name('api.approvals.review');
+});
+
+Route::prefix('approval')->group(function () {
+    Route::get('/', [ApprovalController::class, 'list']);
+    Route::get('/list', [ApprovalController::class, 'list']);
+    Route::post('/submit', [ApprovalController::class, 'submit']);
+    Route::post('/review', [ApprovalController::class, 'review']);
 });
 
 Route::prefix('employees')->group(function () {
@@ -59,6 +72,17 @@ Route::prefix('settings')->group(function () {
 });
 
 Route::match(['GET', 'POST'], '/resolve-maps', [SettingController::class, 'resolveMaps'])->name('api.maps.resolve');
+
+/*
+|--------------------------------------------------------------------------
+| Biometric Fingerprint Machine API Routes (Punch, Sync & Real Hardware ADMS)
+|--------------------------------------------------------------------------
+*/
+Route::prefix('fingerprint')->group(function () {
+    Route::post('/punch', [FingerprintSimulationController::class, 'punch'])->name('api.fingerprint.punch');
+    Route::get('/logs', [FingerprintSimulationController::class, 'logs'])->name('api.fingerprint.logs');
+});
+Route::match(['GET', 'POST'], '/iclock/cdata', [FingerprintSimulationController::class, 'admsPush'])->name('api.fingerprint.adms');
 
 /*
 |--------------------------------------------------------------------------

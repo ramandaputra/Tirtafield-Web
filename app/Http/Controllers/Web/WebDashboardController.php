@@ -43,6 +43,9 @@ class WebDashboardController extends Controller
         $request->validate([
             'nik' => 'required',
             'pin' => 'required',
+        ], [
+            'nik.required' => 'Silakan masukkan NIK terlebih dahulu.',
+            'pin.required' => 'PIN Tidak Dikenali',
         ]);
 
         $nik = trim($request->input('nik'));
@@ -55,15 +58,52 @@ class WebDashboardController extends Controller
             })
             ->first();
 
-        if ($user && $user->verifySecret($pin)) {
-            Auth::login($user, $request->boolean('remember'));
-            Session::regenerate();
-            return redirect()->intended(route('web.dashboard'))->with('success', 'Selamat datang kembali, ' . $user->name . '!');
+        if (!$user) {
+            $msg = 'Pengguna dengan NIP/NIK tersebut tidak ditemukan.';
+            if ($request->wantsJson() || $request->ajax()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $msg,
+                    'errors'  => [
+                        'nik' => [$msg],
+                    ],
+                ], 422);
+            }
+            return back()->withErrors([
+                'nik' => $msg,
+            ])->withInput($request->only('nik'));
         }
 
-        return back()->withErrors([
-            'nik' => 'NIP/NIK atau PIN yang Anda masukkan tidak sesuai.',
-        ])->withInput($request->only('nik'));
+        if (!$user->verifySecret($pin)) {
+            $msg = 'PIN Tidak Dikenali';
+            if ($request->wantsJson() || $request->ajax()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $msg,
+                    'errors'  => [
+                        'pin' => [$msg],
+                        'nik' => [$msg],
+                    ],
+                ], 422);
+            }
+            return back()->withErrors([
+                'pin' => $msg,
+                'nik' => $msg,
+            ])->withInput($request->only('nik'));
+        }
+
+        Auth::login($user, $request->boolean('remember'));
+        Session::regenerate();
+
+        if ($request->wantsJson() || $request->ajax()) {
+            return response()->json([
+                'success'  => true,
+                'redirect' => route('web.dashboard'),
+                'message'  => 'Selamat datang kembali, ' . $user->name . '!',
+            ]);
+        }
+
+        return redirect()->intended(route('web.dashboard'))->with('success', 'Selamat datang kembali, ' . $user->name . '!');
     }
 
     /**
@@ -72,9 +112,10 @@ class WebDashboardController extends Controller
     public function switchRole(string $role)
     {
         $nikMap = [
-            'karyawan' => User::where('nik', 'EMP001')->exists() ? 'EMP001' : 'K202609',
-            'direktur' => 'D001',
-            'staffIT'  => 'P242101',
+            'karyawan'      => User::where('nik', 'EMP001')->exists() ? 'EMP001' : 'K202609',
+            'direktur'      => 'D001',
+            'staffIT'       => 'P242101',
+            'staffPusimpel' => 'SP001',
         ];
 
         $targetNik = $nikMap[$role] ?? 'P242101';
@@ -259,14 +300,20 @@ class WebDashboardController extends Controller
             ->get();
 
         // Pengajuan approval diambil langsung dari database tirtafield tabel presensi
+        // Aturan: Hanya superadmin (staffIT) yang dapat melihat riwayat absensi staff pusimpel, admin (direktur) tidak bisa
+        $isAdmin = $user && $user->isDirektur() && !$user->isStaffIT();
+        $staffPusimpelNiks = User::where('role', 'staffPusimpel')->pluck('nik');
+
         // 1. Pending: Semua pengajuan yang masih menunggu persetujuan (termasuk dari lembur dini hari atau hari sebelumnya)
-        $pendingApprovals = Presensi::with('user.office')
-            ->whereRaw('LOWER(approval_status) = ?', ['pending'])
-            ->orderBy('id', 'desc')
-            ->get();
+        $pendingApprovalsQuery = Presensi::with('user.office')
+            ->whereRaw('LOWER(approval_status) = ?', ['pending']);
+        if ($isAdmin) {
+            $pendingApprovalsQuery->whereNotIn('nik', $staffPusimpelNiks);
+        }
+        $pendingApprovals = $pendingApprovalsQuery->orderBy('id', 'desc')->get();
 
         // 2. Disetujui (Approved): Setelah berganti hari, data tersimpan di database tetapi tidak muncul lagi di tampilan admin/superadmin (hanya tampil jika disetujui/tercatat hari ini)
-        $approvedApprovals = Presensi::with('user.office')
+        $approvedApprovalsQuery = Presensi::with('user.office')
             ->whereRaw('LOWER(approval_status) = ?', ['approved'])
             ->where(function ($q) use ($today) {
                 $q->whereDate('reviewed_at', $today)
@@ -274,12 +321,14 @@ class WebDashboardController extends Controller
                       $sub->whereNull('reviewed_at')
                           ->whereDate('tanggal', $today);
                   });
-            })
-            ->orderBy('id', 'desc')
-            ->get();
+            });
+        if ($isAdmin) {
+            $approvedApprovalsQuery->whereNotIn('nik', $staffPusimpelNiks);
+        }
+        $approvedApprovals = $approvedApprovalsQuery->orderBy('id', 'desc')->get();
 
         // 3. Ditolak (Rejected): Setelah berganti hari, data tersimpan di database tetapi tidak muncul lagi di tampilan admin/superadmin (hanya tampil jika ditolak/tercatat hari ini)
-        $rejectedApprovals = Presensi::with('user.office')
+        $rejectedApprovalsQuery = Presensi::with('user.office')
             ->whereRaw('LOWER(approval_status) = ?', ['rejected'])
             ->where(function ($q) use ($today) {
                 $q->whereDate('reviewed_at', $today)
@@ -287,16 +336,27 @@ class WebDashboardController extends Controller
                       $sub->whereNull('reviewed_at')
                           ->whereDate('tanggal', $today);
                   });
-            })
-            ->orderBy('id', 'desc')
-            ->get();
+            });
+        if ($isAdmin) {
+            $rejectedApprovalsQuery->whereNotIn('nik', $staffPusimpelNiks);
+        }
+        $rejectedApprovals = $rejectedApprovalsQuery->orderBy('id', 'desc')->get();
 
         // Data Manajerial & Monitoring
-        $terlambatHariIni = Presensi::whereDate('tanggal', $today)->where('slot_type', 'masuk')->where('status', 'LIKE', '%Terlambat%')->count();
+        $statsHadirQuery = Presensi::whereDate('tanggal', $today)->where('slot_type', 'masuk');
+        $statsTepatQuery = Presensi::whereDate('tanggal', $today)->where('slot_type', 'masuk')->where('status', 'NOT LIKE', '%Terlambat%');
+        $statsTerlambatQuery = Presensi::whereDate('tanggal', $today)->where('slot_type', 'masuk')->where('status', 'LIKE', '%Terlambat%');
+        if ($isAdmin) {
+            $statsHadirQuery->whereNotIn('nik', $staffPusimpelNiks);
+            $statsTepatQuery->whereNotIn('nik', $staffPusimpelNiks);
+            $statsTerlambatQuery->whereNotIn('nik', $staffPusimpelNiks);
+        }
+
+        $terlambatHariIni = $statsTerlambatQuery->count();
         $stats = [
             'total_karyawan'     => User::where('is_active', true)->where('role', 'karyawan')->count(),
-            'hadir_hari_ini'     => Presensi::whereDate('tanggal', $today)->where('slot_type', 'masuk')->count(),
-            'tepat_waktu'        => Presensi::whereDate('tanggal', $today)->where('slot_type', 'masuk')->where('status', 'NOT LIKE', '%Terlambat%')->count(),
+            'hadir_hari_ini'     => $statsHadirQuery->count(),
+            'tepat_waktu'        => $statsTepatQuery->count(),
             'terlambat_hari_ini' => $terlambatHariIni,
             'terlambat'          => $terlambatHariIni,
             'pending_approval'   => $pendingApprovals->count(),
@@ -305,12 +365,15 @@ class WebDashboardController extends Controller
         ];
 
         // Daftar aktivitas presensi hari ini (termasuk kepulangan lembur yang dicatat dini hari ini)
-        $recentAttendances = Presensi::with('user.office')
+        $recentAttendancesQuery = Presensi::with('user.office')
             ->where(function ($q) use ($today) {
                 $q->whereDate('tanggal', $today)
                   ->orWhereDate('waktu', $today);
-            })
-            ->orderBy('waktu', 'desc')
+            });
+        if ($isAdmin) {
+            $recentAttendancesQuery->whereNotIn('nik', $staffPusimpelNiks);
+        }
+        $recentAttendances = $recentAttendancesQuery->orderBy('waktu', 'desc')
             ->take(25)
             ->get();
 
@@ -383,9 +446,16 @@ class WebDashboardController extends Controller
         if (!Auth::check()) {
             return redirect()->route('login');
         }
+        $user = Auth::user();
+        $isAdmin = $user && $user->isDirektur() && !$user->isStaffIT();
         $status = $request->input('status', 'all');
         $query = Presensi::with('user.office');
         $today = Carbon::now('Asia/Jakarta')->toDateString();
+
+        if ($isAdmin) {
+            $staffPusimpelNiks = User::where('role', 'staffPusimpel')->pluck('nik');
+            $query->whereNotIn('nik', $staffPusimpelNiks);
+        }
 
         if ($status === 'pending') {
             $query->whereRaw('LOWER(approval_status) = ?', ['pending']);

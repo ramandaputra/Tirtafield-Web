@@ -21,9 +21,9 @@
     </div>
 
     {{-- ========================================================================= --}}
-    {{-- ROLE 1: KARYAWAN (Matching HomeKaryawanScreen.dart & AkunKaryawanScreen.dart) --}}
+    {{-- ROLE 1 & 4: KARYAWAN & STAFF PUSIMPEL (Matching HomeKaryawanScreen.dart)     --}}
     {{-- ========================================================================= --}}
-    @if (auth()->user()?->isKaryawan())
+    @if (auth()->user()?->isKaryawan() || auth()->user()?->isStaffPusimpel())
         
         {{-- TAB 0: BERANDA KARYAWAN --}}
         <div x-show="activeTab === 'beranda'" x-transition:enter="transition ease-out duration-150" x-transition:enter-start="opacity-0" x-transition:enter-end="opacity-100" class="space-y-4">
@@ -2013,7 +2013,7 @@
                 <!-- 1. Summary Role Breakdown Card -->
                 <div class="bg-white p-3.5 rounded-2xl border border-[#DAE2FD] shadow-2xs space-y-2.5">
                     <div class="text-[13px] font-bold text-[#131B2E]">Role</div>
-                    <div class="grid grid-cols-3 gap-2">
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         <!-- Mini Stat 1: Superadmin (Staff IT) -->
                         <button type="button" @click="empFilterRole = (empFilterRole === 'staffIT' ? null : 'staffIT')"
                             :class="empFilterRole === 'staffIT' ? 'bg-[#0D9488]/16 border-[#0D9488]' : 'bg-[#0D9488]/8 border-[#0D9488]/20'"
@@ -2042,6 +2042,16 @@
                             <div class="min-w-0">
                                 <div class="text-base font-extrabold text-[#316BF3] leading-tight" x-text="totalKaryawan()"></div>
                                 <div class="text-[10px] text-[#64748B] truncate">Pengguna</div>
+                            </div>
+                        </button>
+                        <!-- Mini Stat 4: Staff Pusimpel -->
+                        <button type="button" @click="empFilterRole = (empFilterRole === 'staffPusimpel' ? null : 'staffPusimpel')"
+                            :class="empFilterRole === 'staffPusimpel' ? 'bg-[#0284C7]/16 border-[#0284C7]' : 'bg-[#0284C7]/8 border-[#0284C7]/20'"
+                            class="p-2 rounded-xl border text-left transition-all cursor-pointer flex items-center space-x-1.5">
+                            <i class="bi bi-fingerprint text-lg text-[#0284C7] shrink-0"></i>
+                            <div class="min-w-0">
+                                <div class="text-base font-extrabold text-[#0284C7] leading-tight" x-text="totalStaffPusimpel()"></div>
+                                <div class="text-[10px] text-[#64748B] truncate">Staff Pusimpel</div>
                             </div>
                         </button>
                     </div>
@@ -2079,6 +2089,7 @@
                         <option value="staffIT">Superadmin (Staff IT)</option>
                         <option value="direktur">Admin (Direktur)</option>
                         <option value="karyawan">Pengguna (Karyawan)</option>
+                        <option value="staffPusimpel">Staff Pusimpel</option>
                     </select>
                     <span class="material-symbols-rounded absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400 text-lg">keyboard_arrow_down</span>
                 </div>
@@ -2482,6 +2493,134 @@
     @endif
 
     {{-- ========================================================================= --}}
+    {{-- MODAL KHUSUS STAFF PUSIMPEL: VERIFIKASI PIN (PENGGANTI FINGERPRINT)        --}}
+    {{-- Tanpa Kamera Selfie & Tanpa Geolocation GPS                               --}}
+    {{-- ========================================================================= --}}
+    <div x-show="staffPinModal" x-cloak 
+        class="fixed inset-0 z-50 overflow-y-auto" 
+        role="dialog" 
+        aria-modal="true" 
+        aria-labelledby="staffPinModalTitle"
+        @keydown.escape.window="closeStaffPinModal()">
+        <div class="flex items-center justify-center min-h-screen p-4 text-center">
+            <!-- Backdrop -->
+            <div @click="closeStaffPinModal()" 
+                class="fixed inset-0 bg-[#131B2E]/70 backdrop-blur-xs transition-opacity" 
+                aria-hidden="true"></div>
+
+            <!-- Modal Card (Max Width 380px) -->
+            <div class="relative bg-white w-full max-w-[380px] rounded-3xl p-6 shadow-2xl border border-[#DAE2FD] text-center z-10 space-y-4">
+                
+                <!-- Close Button -->
+                <button type="button" @click="closeStaffPinModal()" 
+                    aria-label="Tutup dialog verifikasi PIN"
+                    class="absolute top-4 right-4 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center transition-colors cursor-pointer">
+                    <span class="material-symbols-rounded text-lg">close</span>
+                </button>
+
+                <!-- Biometric Fingerprint Icon Header -->
+                <div class="flex flex-col items-center justify-center pt-2">
+                    <div class="w-16 h-16 rounded-2xl bg-[#E0F2FE] border border-[#BAE6FD] text-[#0284C7] flex items-center justify-center shadow-xs mb-3">
+                        <span class="material-symbols-rounded text-3xl">fingerprint</span>
+                    </div>
+                    <h2 id="staffPinModalTitle" class="text-lg font-bold text-[#131B2E] tracking-tight">Verifikasi PIN Staff Pusimpel</h2>
+                    <p class="text-xs text-[#64748B] mt-1 max-w-[280px]">
+                        Masukkan 6 digit PIN akun Anda sebagai verifikasi kehadiran presensi langsung tanpa swafoto.
+                    </p>
+                </div>
+
+                <!-- Slot Info Tag -->
+                <div class="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-[#FAF8FF] border border-[#DAE2FD] text-xs font-semibold text-[#00288E]">
+                    <span class="material-symbols-rounded text-sm text-[#0284C7]">badge</span>
+                    <span x-text="activeSlotTitle || 'Presensi Masuk'"></span>
+                </div>
+
+                <!-- 6 PIN Dots Indicator -->
+                <div class="flex items-center justify-center space-x-3 py-2">
+                    <template x-for="i in 6" :key="'pin_dot_' + i">
+                        <div class="w-4 h-4 rounded-full border-2 transition-all duration-150 flex items-center justify-center"
+                            :class="staffEnteredPin.length >= i 
+                                ? 'bg-[#0284C7] border-[#0284C7] scale-110 shadow-sm shadow-[#0284C7]/30' 
+                                : 'border-slate-300 bg-slate-50'">
+                        </div>
+                    </template>
+                </div>
+
+                <!-- Hidden Input for Physical Keyboard Support -->
+                <input type="password" 
+                    id="staffPusimpelPinInput"
+                    maxlength="6"
+                    inputmode="numeric"
+                    pattern="[0-9]*"
+                    class="sr-only"
+                    x-model="staffEnteredPin"
+                    @input="if (staffEnteredPin.length > 6) staffEnteredPin = staffEnteredPin.slice(0, 6); if (staffEnteredPin.length === 6) submitStaffPusimpelAttendance();">
+
+                <!-- Error Message -->
+                <template x-if="staffPinError">
+                    <div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center space-x-1.5 justify-center">
+                        <span class="material-symbols-rounded text-base">error</span>
+                        <span x-text="staffPinError"></span>
+                    </div>
+                </template>
+
+                <!-- Onscreen Numeric Keypad -->
+                <div class="grid grid-cols-3 gap-2.5 pt-1">
+                    <template x-for="num in ['1', '2', '3', '4', '5', '6', '7', '8', '9']" :key="'pad_' + num">
+                        <button type="button" 
+                            @click="appendStaffPin(num)"
+                            :disabled="isSubmittingStaffPin"
+                            class="h-12 rounded-2xl bg-[#F8FAFC] hover:bg-[#E0F2FE] active:scale-95 text-[#131B2E] font-bold text-lg border border-slate-200/80 transition-all flex items-center justify-center shadow-2xs cursor-pointer disabled:opacity-50">
+                            <span x-text="num"></span>
+                        </button>
+                    </template>
+                    <!-- Clear Key -->
+                    <button type="button" 
+                        @click="clearStaffPin()"
+                        :disabled="isSubmittingStaffPin || staffEnteredPin.length === 0"
+                        class="h-12 rounded-2xl bg-[#F8FAFC] hover:bg-slate-200 active:scale-95 text-[#64748B] font-semibold text-xs border border-slate-200/80 transition-all flex items-center justify-center cursor-pointer disabled:opacity-30">
+                        <span>Hapus</span>
+                    </button>
+                    <!-- Zero Key -->
+                    <button type="button" 
+                        @click="appendStaffPin('0')"
+                        :disabled="isSubmittingStaffPin"
+                        class="h-12 rounded-2xl bg-[#F8FAFC] hover:bg-[#E0F2FE] active:scale-95 text-[#131B2E] font-bold text-lg border border-slate-200/80 transition-all flex items-center justify-center shadow-2xs cursor-pointer disabled:opacity-50">
+                        <span>0</span>
+                    </button>
+                    <!-- Backspace Key -->
+                    <button type="button" 
+                        @click="deleteStaffPin()"
+                        :disabled="isSubmittingStaffPin || staffEnteredPin.length === 0"
+                        class="h-12 rounded-2xl bg-[#F8FAFC] hover:bg-slate-200 active:scale-95 text-[#64748B] border border-slate-200/80 transition-all flex items-center justify-center cursor-pointer disabled:opacity-30">
+                        <span class="material-symbols-rounded text-xl">backspace</span>
+                    </button>
+                </div>
+
+                <!-- Submit / Loading Button -->
+                <button type="button" 
+                    @click="submitStaffPusimpelAttendance()"
+                    :disabled="staffEnteredPin.length < 6 || isSubmittingStaffPin"
+                    class="w-full h-12 rounded-2xl bg-[#0284C7] hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-sm shadow-md transition-all flex items-center justify-center space-x-2 cursor-pointer disabled:cursor-not-allowed">
+                    <template x-if="!isSubmittingStaffPin">
+                        <div class="flex items-center space-x-1.5">
+                            <span class="material-symbols-rounded text-lg">check_circle</span>
+                            <span>Verifikasi & Catat Presensi</span>
+                        </div>
+                    </template>
+                    <template x-if="isSubmittingStaffPin">
+                        <div class="flex items-center space-x-2">
+                            <span class="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+                            <span>Memverifikasi PIN...</span>
+                        </div>
+                    </template>
+                </button>
+
+            </div>
+        </div>
+    </div>
+
+    {{-- ========================================================================= --}}
     {{-- MODAL FLOW 1: INTERACTIVE ATTENDANCE VERIFICATION (3-STEPS)              --}}
     {{-- STEP 1: VerifikasiLokasiScreen                                           --}}
     {{-- STEP 2: AmbilFotoAbsensiScreen                                           --}}
@@ -2703,11 +2842,24 @@
                             <video id="selfieWebcamVideo" x-show="!capturedPhoto" autoplay playsinline muted class="w-full h-full object-cover transform -scale-x-100"></video>
                             <canvas id="selfieCanvasCapture" class="hidden"></canvas>
 
+                            <!-- Camera Error / Permission Required Overlay -->
+                            <div x-show="!capturedPhoto && cameraError" x-cloak class="absolute inset-0 z-20 flex flex-col items-center justify-center p-6 text-center bg-[#0A101D]/90 text-white space-y-3">
+                                <div class="w-14 h-14 rounded-2xl bg-rose-500/20 text-rose-400 flex items-center justify-center">
+                                    <span class="material-symbols-rounded text-3xl">no_photography</span>
+                                </div>
+                                <div class="font-bold text-sm text-rose-200">Kamera Langsung Diperlukan</div>
+                                <p class="text-xs text-slate-300 max-w-xs leading-relaxed" x-text="cameraError"></p>
+                                <button type="button" @click="startSelfieCamera()" class="px-4 py-2 bg-[#0051D5] hover:bg-[#00288E] text-white rounded-xl text-xs font-bold flex items-center space-x-1.5 transition-colors">
+                                    <span class="material-symbols-rounded text-base">refresh</span>
+                                    <span>Coba Lagi Akses Kamera</span>
+                                </button>
+                            </div>
+
                             <!-- Captured Photo Preview (Clean 4:5 Portrait, Unobstructed Full View) -->
                             <img x-show="capturedPhoto" :src="capturedPhoto" class="w-full h-full object-contain">
                         </div>
 
-                        <!-- Phase 1: Live Controls (Shutter Button & Mobile Upload Fallback) -->
+                        <!-- Phase 1: Live Controls (Shutter Button - Camera Only, No Gallery) -->
                         <div x-show="!capturedPhoto" class="space-y-3 pt-1">
                             <div class="p-3 bg-[#EAEDFF] border border-[#DAE2FD] rounded-xl flex items-center space-x-2 text-xs text-[#00288E]">
                                 <span class="material-symbols-rounded text-base text-[#0051D5]">light_mode</span>
@@ -2723,18 +2875,16 @@
                                         <span class="material-symbols-rounded text-3xl">photo_camera</span>
                                     </div>
                                 </button>
-                                <div class="font-bold text-sm text-[#131B2E] mt-2.5 font-sans">Ambil Swafoto</div>
-                                <div class="text-[11px] text-[#64748B]">Tekan tombol kamera untuk mengambil foto</div>
+                                <div class="font-bold text-sm text-[#131B2E] mt-2.5 font-sans">Ambil Swafoto Langsung</div>
+                                <div class="text-[11px] text-[#64748B]">Tekan tombol kamera untuk mengambil foto secara langsung</div>
                             </div>
 
-                            <!-- Mobile Native Camera / File Input Option -->
+                            <!-- Anti-Gallery Security Notice (Gallery is disabled for attendance) -->
                             <div class="text-center pt-1">
-                                <input type="file" id="selfieFileInput" accept="image/*" capture="user" @change="handleFileSelect($event)" class="hidden">
-                                <button type="button" @click="document.getElementById('selfieFileInput').click()"
-                                    class="inline-flex items-center space-x-1.5 text-xs text-[#0051D5] hover:text-[#00288E] font-semibold py-1.5 px-3.5 rounded-xl hover:bg-[#EAEDFF] transition-colors">
-                                    <span class="material-symbols-rounded text-base">cloud_upload</span>
-                                    <span>Buka Kamera Ponsel / Galeri</span>
-                                </button>
+                                <div class="inline-flex items-center space-x-1.5 text-[11px] text-[#64748B] font-medium px-3 py-1.5 bg-[#FAF8FF] border border-[#DAE2FD] rounded-full">
+                                    <span class="material-symbols-rounded text-sm text-emerald-600">verified_user</span>
+                                    <span>Wajib Swafoto Kamera Langsung · Galeri Dinonaktifkan</span>
+                                </div>
                             </div>
                         </div>
 
@@ -2885,10 +3035,18 @@
                             <div class="p-4 space-y-3.5">
                                 <!-- Receipt Header Badge -->
                                 <div class="flex justify-center">
-                                    <div class="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-[#EAEDFF] border border-[#DAE2FD] text-xs font-semibold text-[#131B2E]">
-                                        <span class="w-2 h-2 rounded-full bg-[#0051D5] animate-pulse"></span>
-                                        <span>Pending: Menunggu Disetujui oleh Direktur</span>
-                                    </div>
+                                    <template x-if="isStaffPusimpel">
+                                        <div class="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+                                            <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
+                                            <span>Otomatis Disetujui (Staff Pusimpel tidak memerlukan persetujuan)</span>
+                                        </div>
+                                    </template>
+                                    <template x-if="!isStaffPusimpel">
+                                        <div class="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-[#EAEDFF] border border-[#DAE2FD] text-xs font-semibold text-[#131B2E]">
+                                            <span class="w-2 h-2 rounded-full bg-[#0051D5] animate-pulse"></span>
+                                            <span>Pending: Menunggu Disetujui oleh Direktur</span>
+                                        </div>
+                                    </template>
                                 </div>
 
                                 <!-- Shift & Status Category Box -->
@@ -4637,35 +4795,36 @@
     <!-- 7. IN-APP BANNER NOTIFICATION (Heads-Up Banner di Layar) -->
     <div x-show="alarmBannerVisible"
         x-transition:enter="transition ease-out duration-300"
-        x-transition:enter-start="-translate-y-full opacity-0"
-        x-transition:enter-end="translate-y-0 opacity-100"
+        x-transition:enter-start="-translate-y-full opacity-0 scale-95"
+        x-transition:enter-end="translate-y-0 opacity-100 scale-100"
         x-transition:leave="transition ease-in duration-200"
-        x-transition:leave-start="translate-y-0 opacity-100"
-        x-transition:leave-end="-translate-y-full opacity-0"
-        class="fixed top-2 left-1/2 -translate-x-1/2 w-[92%] max-w-[420px] z-[99999] bg-[#00288E] text-white p-3.5 rounded-2xl shadow-2xl border border-white/20 select-none">
+        x-transition:leave-start="translate-y-0 opacity-100 scale-100"
+        x-transition:leave-end="-translate-y-full opacity-0 scale-95"
+        class="fixed top-3 left-1/2 -translate-x-1/2 w-[94%] max-w-[440px] z-[999999] bg-[#00288E] text-white p-3.5 rounded-2xl shadow-[0_12px_32px_rgba(0,40,142,0.45)] border border-white/20 select-none">
         <div class="flex items-start space-x-3">
             <div class="w-10 h-10 rounded-xl bg-white/20 text-white flex items-center justify-center shrink-0 animate-bounce">
                 <span class="material-symbols-rounded text-2xl">alarm_on</span>
             </div>
             <div class="flex-1 min-w-0">
                 <div class="flex items-center justify-between">
-                    <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">Banner Pemberitahuan &amp; Alarm</span>
-                    <span class="text-[10px] text-white/70" x-text="clockTime"></span>
+                    <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">Pengingat Presensi Aktif</span>
+                    <span class="text-[10px] text-white/80 font-mono font-medium" x-text="clockTime"></span>
                 </div>
                 <h4 class="text-xs font-bold text-white truncate mt-0.5" x-text="alarmBannerData.title"></h4>
                 <p class="text-[11px] text-white/90 leading-tight mt-0.5 line-clamp-2" x-text="alarmBannerData.body"></p>
                 <div class="mt-2.5 flex items-center space-x-2">
                     <button type="button" @click="openPresensiFromAlarm(alarmBannerData.slotType)"
-                        class="px-3 py-1 bg-white text-[#00288E] rounded-lg text-xs font-bold hover:bg-slate-100 transition-colors shadow-xs">
-                        Presensi Sekarang
+                        class="px-3 py-1.5 bg-white text-[#00288E] rounded-lg text-xs font-bold hover:bg-slate-100 active:scale-95 transition-all shadow-xs flex items-center space-x-1.5 cursor-pointer">
+                        <span class="material-symbols-rounded text-sm">touch_app</span>
+                        <span>Presensi Sekarang</span>
                     </button>
-                    <button type="button" @click="dismissActiveAlarm()"
-                        class="px-3 py-1 bg-white/20 text-white rounded-lg text-xs font-semibold hover:bg-white/30 transition-colors">
-                        Matikan Alarm
+                    <button type="button" @click="dismissActiveAlarm(5)"
+                        class="px-2.5 py-1.5 bg-white/15 text-white/90 rounded-lg text-[11px] font-medium hover:bg-white/25 active:scale-95 transition-all cursor-pointer">
+                        Tunda 5 Mnt
                     </button>
                 </div>
             </div>
-            <button type="button" @click="dismissActiveAlarm()" class="text-white/70 hover:text-white transition-colors">
+            <button type="button" @click="dismissActiveAlarm(5)" class="text-white/70 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer" title="Tutup Banner">
                 <span class="material-symbols-rounded text-base">close</span>
             </button>
         </div>
@@ -4941,7 +5100,12 @@
 <script>
     function tirtafieldApp() {
         return {
-            activeTab: '{{ auth()->user()?->isKaryawan() ? 'beranda' : 'dashboard' }}',
+            activeTab: '{{ (auth()->user()?->isKaryawan() || auth()->user()?->isStaffPusimpel()) ? 'beranda' : 'dashboard' }}',
+            isStaffPusimpel: {{ auth()->user()?->isStaffPusimpel() ? 'true' : 'false' }},
+            staffPinModal: false,
+            staffEnteredPin: '',
+            staffPinError: null,
+            isSubmittingStaffPin: false,
             operationalSubTab: 0,
             
             // Superadmin Employee Management States (Matching Flutter SuperadminEmployeeScreen)
@@ -4953,7 +5117,7 @@
                 { nama: 'Bidang Hubungan Langganan', seksi: ['Seksi Pembacaan Meter', 'Seksi Perawatan Meter'] },
                 { nama: 'Bidang Teknik', seksi: ['Seksi Perencanaan', 'Seksi Distribusi', 'Seksi Survei & Verifikasi Teknis'] },
                 { nama: 'Satuan Pengendalian Kehilangan Air', seksi: ['Bidang Kehilangan Air', 'Bidang Analisa Jaringan & GIS'] },
-                { nama: 'PUSIMPEL IT & System', seksi: ['Superadmin Pusimpel', 'Staff IT & Jaringan'] }
+                { nama: 'Pusimpel', seksi: ['Pusimpel', 'Staff Pusimpel'] }
             ],
             roleSearchQuery: '',
             empSearchQuery: '',
@@ -5042,6 +5206,7 @@
             leafletTileLayer: null,
             mapMode: 'satellite',
             selfieStream: null,
+            cameraError: null,
             capturedPhoto: null,
             attendanceNotes: '',
             isSubmitting: false,
@@ -5054,8 +5219,11 @@
                 title: 'Pengingat Presensi Tirtafield',
                 body: 'Waktunya melakukan presensi mobile.',
                 slotType: 'masuk',
-                slotTitle: 'Presensi Masuk'
+                slotTitle: 'Presensi Masuk',
+                isAutoReminder: false
             },
+            alarmSnoozeUntil: null,
+            alarmSnoozeSlot: null,
             isAlarmModalOpen: false,
             alarmNotificationPerm: ('Notification' in window) ? Notification.permission : 'default',
             alarmSlotsEnabled: {
@@ -5465,8 +5633,16 @@
                     this.openPresensiFromAlarm(slot);
                 });
 
-                // Pengecekan otomatis jadwal alarm 4 slot setiap 10 detik
-                setInterval(() => this.checkScheduledAlarms(), 10000);
+                // Pengecekan aktif sesi Heads-Up Banner saat aplikasi pertama kali dimuat
+                this.$nextTick(() => {
+                    setTimeout(() => this.checkActiveSlotReminder(), 400);
+                });
+
+                // Pengecekan otomatis jadwal alarm 4 slot dan status sesi aktif setiap 10 detik
+                setInterval(() => {
+                    this.checkScheduledAlarms();
+                    this.checkActiveSlotReminder();
+                }, 10000);
             },
 
             loadPreferences() {
@@ -5519,7 +5695,7 @@
                         body: 'Notifikasi Persetujuan & Presensi Lapangan aktif di perangkat mobile Anda.',
                         slotType: 'admin_test',
                         slotTitle: 'Persetujuan Presensi',
-                        url: '/approvals'
+                        url: "{{ route('web.approvals') }}"
                     });
                     window.TirtafieldAlarm.playAlarmSound();
                     setTimeout(() => window.TirtafieldAlarm.stopAlarmSound(), 2500);
@@ -5536,7 +5712,7 @@
                         body: 'Peringatan sistem, anomali presensi, dan pencadangan aktif di perangkat mobile Anda.',
                         slotType: 'superadmin_test',
                         slotTitle: 'Audit Sistem',
-                        url: '/dashboard'
+                        url: "{{ route('web.dashboard') }}"
                     });
                     window.TirtafieldAlarm.playAlarmSound();
                     setTimeout(() => window.TirtafieldAlarm.stopAlarmSound(), 2500);
@@ -5567,16 +5743,21 @@
                 }
             },
 
-            dismissActiveAlarm() {
+            dismissActiveAlarm(snoozeMinutes = 5) {
                 if (window.TirtafieldAlarm) {
                     window.TirtafieldAlarm.stopAlarmSound();
                 }
                 this.alarmBannerVisible = false;
                 this.isAlarmModalOpen = false;
+
+                if (this.alarmBannerData && this.alarmBannerData.slotType) {
+                    this.alarmSnoozeSlot = this.alarmBannerData.slotType;
+                    this.alarmSnoozeUntil = Date.now() + (snoozeMinutes * 60 * 1000);
+                }
             },
 
             openPresensiFromAlarm(slotType = 'masuk') {
-                this.dismissActiveAlarm();
+                this.dismissActiveAlarm(15);
                 this.startAttendance(slotType || 'masuk', this.getSlotTitle(slotType || 'masuk'));
             },
 
@@ -5588,6 +5769,132 @@
                     pulang: 'Presensi Pulang'
                 };
                 return titles[slotType] || 'Presensi';
+            },
+
+            getCurrentActiveSlotForReminder() {
+                const sched = this.opTodaySchedule;
+                if (!sched || sched.is_work_day === false) {
+                    if (this.isOvernightActive && !(this.myAttendanceSlots && (this.myAttendanceSlots.pulang || this.myAttendanceSlots.Pulang))) {
+                        return {
+                            type: 'pulang',
+                            title: 'Presensi Pulang (Lembur)',
+                            time: sched ? (sched.pulang || '17:00') : '17:00',
+                            body: this.isStaffPusimpel
+                                ? 'Sesi kepulangan lembur Anda aktif. Ketuk untuk verifikasi PIN.'
+                                : 'Sesi kepulangan lembur Anda aktif. Segera lakukan presensi kepulangan.'
+                        };
+                    }
+                    return null;
+                }
+
+                const now = new Date();
+                const currentH = now.getHours();
+                const currentMinutes = currentH * 60 + now.getMinutes();
+
+                const isSlot1Done = !!(this.myAttendanceSlots && (this.myAttendanceSlots.masuk || this.myAttendanceSlots.Masuk));
+                const isSlot2Done = !!(this.myAttendanceSlots && (this.myAttendanceSlots.istirahatKeluar || this.myAttendanceSlots.istirahat_keluar));
+                const isSlot3Done = !!(this.myAttendanceSlots && (this.myAttendanceSlots.istirahatMasuk || this.myAttendanceSlots.istirahat_masuk));
+                const isSlot4Done = !!(this.myAttendanceSlots && (this.myAttendanceSlots.pulang || this.myAttendanceSlots.Pulang));
+
+                const parseMinutes = (tStr, defaultStr) => {
+                    const str = tStr || defaultStr;
+                    const parts = str.split(':');
+                    return parseInt(parts[0], 10) * 60 + parseInt(parts[1] || '0', 10);
+                };
+
+                const jamMasukMin = parseMinutes(sched.masuk, '08:00');
+                const jamIstirahatKeluarMin = parseMinutes(sched.istirahat_keluar, '12:00');
+                const jamIstirahatMasukMin = parseMinutes(sched.istirahat_masuk, '13:00');
+                const jamPulangMin = parseMinutes(sched.pulang, '17:00');
+                const jamBukaMasukMin = Math.max(0, jamMasukMin - 60);
+
+                // 1. Sesi Pulang: jika sudah masuk & belum pulang, dan jam sekarang >= jamPulang atau dini hari
+                if (currentMinutes >= jamPulangMin || (currentH < 7 && isSlot1Done)) {
+                    if (isSlot1Done && !isSlot4Done) {
+                        return {
+                            type: 'pulang',
+                            title: 'Presensi Pulang',
+                            time: sched.pulang || '17:00',
+                            body: this.isStaffPusimpel
+                                ? `Jam operasional pulang kantor (${sched.pulang || '17:00'} WIB) telah tiba. Buka untuk verifikasi PIN kepulangan.`
+                                : `Jam operasional pulang kantor (${sched.pulang || '17:00'} WIB) telah tiba. Jangan lupa lakukan presensi kepulangan.`
+                        };
+                    }
+                }
+
+                // 2. Sesi Istirahat Masuk: jika sudah istirahat keluar & belum istirahat masuk, jam >= istirahat_masuk
+                if (currentMinutes >= jamIstirahatMasukMin && currentMinutes < jamPulangMin) {
+                    if (isSlot2Done && !isSlot3Done) {
+                        return {
+                            type: 'istirahat_masuk',
+                            title: 'Istirahat Masuk',
+                            time: sched.istirahat_masuk || '13:00',
+                            body: this.isStaffPusimpel
+                                ? `Waktu istirahat telah selesai (${sched.istirahat_masuk || '13:00'} WIB). Buka untuk verifikasi PIN masuk kerja.`
+                                : `Waktu istirahat telah selesai (${sched.istirahat_masuk || '13:00'} WIB). Silakan lakukan presensi kembali masuk kerja.`
+                        };
+                    }
+                }
+
+                // 3. Sesi Istirahat Keluar: jika sudah masuk & belum istirahat keluar, jam >= istirahat_keluar & < istirahat_masuk
+                if (currentMinutes >= jamIstirahatKeluarMin && currentMinutes < jamIstirahatMasukMin) {
+                    if (isSlot1Done && !isSlot2Done) {
+                        return {
+                            type: 'istirahat_keluar',
+                            title: 'Istirahat Keluar',
+                            time: sched.istirahat_keluar || '12:00',
+                            body: this.isStaffPusimpel
+                                ? `Waktu istirahat siang (${sched.istirahat_keluar || '12:00'} WIB) telah tiba. Buka untuk verifikasi PIN istirahat.`
+                                : `Waktu istirahat siang (${sched.istirahat_keluar || '12:00'} WIB) telah dimulai. Catat presensi keluar istirahat Anda.`
+                        };
+                    }
+                }
+
+                // 4. Sesi Masuk: jika belum masuk & jam >= jamBukaMasukMin
+                if (!isSlot1Done && currentMinutes >= jamBukaMasukMin) {
+                    return {
+                        type: 'masuk',
+                        title: 'Presensi Masuk',
+                        time: sched.masuk || '08:00',
+                        body: this.isStaffPusimpel
+                            ? `Sesi presensi masuk (${sched.masuk || '08:00'} WIB) sedang berlangsung. Buka untuk verifikasi PIN kehadiran.`
+                            : `Sesi presensi masuk kerja (${sched.masuk || '08:00'} WIB) sedang berlangsung. Segera lakukan presensi kehadiran Anda.`
+                    };
+                }
+
+                return null;
+            },
+
+            checkActiveSlotReminder(force = false) {
+                // Hanya aktif untuk Karyawan dan Staff Pusimpel
+                const isAttendanceUser = {{ (auth()->user()?->isKaryawan() || auth()->user()?->isStaffPusimpel()) ? 'true' : 'false' }};
+                if (!isAttendanceUser) return;
+
+                const activeSlot = this.getCurrentActiveSlotForReminder();
+                if (!activeSlot) {
+                    if (!force && this.alarmBannerData && this.alarmBannerData.isAutoReminder) {
+                        this.alarmBannerVisible = false;
+                    }
+                    return;
+                }
+
+                if (this.alarmSlotsEnabled && this.alarmSlotsEnabled[activeSlot.type] === false) {
+                    return;
+                }
+
+                const now = Date.now();
+                if (!force && this.alarmSnoozeUntil && this.alarmSnoozeUntil > now && this.alarmSnoozeSlot === activeSlot.type) {
+                    return;
+                }
+
+                this.alarmBannerData = {
+                    title: `⏰ Waktunya ${activeSlot.title}`,
+                    body: activeSlot.body,
+                    slotType: activeSlot.type,
+                    slotTitle: activeSlot.title,
+                    isAutoReminder: true
+                };
+                this.alarmBannerVisible = true;
             },
 
             checkScheduledAlarms() {
@@ -5611,7 +5918,9 @@
                         if (window.TirtafieldAlarm) {
                             window.TirtafieldAlarm.triggerFullAlarm({
                                 title: `⏰ Waktunya ${slot.title}`,
-                                body: `Jadwal operasional ${slot.title} (${slot.time} WIB) telah tiba. Buka aplikasi untuk melakukan presensi.`,
+                                body: this.isStaffPusimpel
+                                    ? `Jadwal operasional ${slot.title} (${slot.time} WIB) telah tiba. Buka aplikasi untuk verifikasi PIN.`
+                                    : `Jadwal operasional ${slot.title} (${slot.time} WIB) telah tiba. Buka aplikasi untuk melakukan presensi.`,
                                 slotType: slot.type,
                                 slotTitle: slot.title,
                                 playSound: this.alarmSoundEnabled,
@@ -5784,6 +6093,14 @@
 
                 this.activeSlotType = slotType;
                 this.activeSlotTitle = slotTitle;
+
+                // Alur Khusus Role Staff Pusimpel:
+                // Hanya perlu menekan tombol absensi setelah itu memasukkan PIN untuk verifikasi
+                if (this.isStaffPusimpel) {
+                    this.openStaffPinModal();
+                    return;
+                }
+
                 this.verificationStep = 1;
                 this.capturedPhoto = null;
                 this.attendanceNotes = '';
@@ -5982,6 +6299,7 @@
             },
 
             async startSelfieCamera() {
+                this.cameraError = null;
                 try {
                     this.stopSelfieCamera();
                     const videoEl = document.getElementById('selfieWebcamVideo');
@@ -5999,19 +6317,20 @@
                         videoEl.play();
                     }
                 } catch(e) {
-                    console.log('Webcam not directly accessible, fallback mode ready:', e);
+                    console.error('Camera access error:', e);
+                    this.cameraError = 'Izin akses kamera langsung wajib diaktifkan untuk mengambil swafoto presensi. Pengambilan foto dari galeri tidak diperbolehkan.';
                 }
             },
 
             snapSelfiePhoto() {
-                // Trigger camera shutter flash effect
-                this.isFlashing = true;
-                setTimeout(() => { this.isFlashing = false; }, 250);
-
                 const videoEl = document.getElementById('selfieWebcamVideo');
                 const canvasEl = document.getElementById('selfieCanvasCapture');
                 
                 if (videoEl && canvasEl && this.selfieStream && videoEl.videoWidth > 0) {
+                    // Trigger camera shutter flash effect
+                    this.isFlashing = true;
+                    setTimeout(() => { this.isFlashing = false; }, 250);
+
                     const vw = videoEl.videoWidth;
                     const vh = videoEl.videoHeight;
                     const targetRatio = 4 / 5; // Portrait 4:5
@@ -6047,51 +6366,10 @@
 
                     // Clean selfie snapshot 4:5 portrait tanpa watermark overlay
                     this.capturedPhoto = canvasEl.toDataURL('image/jpeg', 0.92);
+                    this.stopSelfieCamera();
                 } else {
-                    // Fallback sample selfie 4:5 portrait
-                    this.capturedPhoto = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=720&h=900&q=80";
-                }
-                this.stopSelfieCamera();
-            },
-
-            handleFileSelect(event) {
-                const file = event.target.files[0];
-                if (file) {
-                    const reader = new FileReader();
-                    reader.onload = (e) => {
-                        const img = new Image();
-                        img.onload = () => {
-                            const targetRatio = 4 / 5;
-                            const iw = img.naturalWidth || img.width;
-                            const ih = img.naturalHeight || img.height;
-
-                            let sw, sh, sx, sy;
-                            if ((iw / ih) > targetRatio) {
-                                sh = ih;
-                                sw = Math.round(ih * targetRatio);
-                                sx = Math.round((iw - sw) / 2);
-                                sy = 0;
-                            } else {
-                                sw = iw;
-                                sh = Math.round(iw / targetRatio);
-                                sx = 0;
-                                sy = Math.round((ih - sh) / 2);
-                            }
-
-                            const canvas = document.createElement('canvas');
-                            const outW = Math.min(sw, 720);
-                            const outH = Math.round(outW * (5 / 4));
-                            canvas.width = outW;
-                            canvas.height = outH;
-                            const ctx = canvas.getContext('2d');
-                            ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
-
-                            this.capturedPhoto = canvas.toDataURL('image/jpeg', 0.92);
-                            this.stopSelfieCamera();
-                        };
-                        img.src = e.target.result;
-                    };
-                    reader.readAsDataURL(file);
+                    alert('Kamera belum aktif atau izin kamera belum diberikan. Swafoto presensi wajib diambil langsung melalui kamera.');
+                    this.startSelfieCamera();
                 }
             },
 
@@ -6114,8 +6392,102 @@
                 this.verificationModal = false;
             },
 
+            openStaffPinModal() {
+                this.staffEnteredPin = '';
+                this.staffPinError = null;
+                this.isSubmittingStaffPin = false;
+                this.staffPinModal = true;
+                this.$nextTick(() => {
+                    const pinEl = document.getElementById('staffPusimpelPinInput');
+                    if (pinEl) pinEl.focus();
+                });
+            },
+
+            closeStaffPinModal() {
+                this.staffPinModal = false;
+                this.staffEnteredPin = '';
+                this.staffPinError = null;
+            },
+
+            appendStaffPin(digit) {
+                if (this.staffEnteredPin.length < 6) {
+                    this.staffEnteredPin += digit;
+                    this.staffPinError = null;
+                    if (this.staffEnteredPin.length === 6) {
+                        this.submitStaffPusimpelAttendance();
+                    }
+                }
+            },
+
+            deleteStaffPin() {
+                if (this.staffEnteredPin.length > 0) {
+                    this.staffEnteredPin = this.staffEnteredPin.slice(0, -1);
+                    this.staffPinError = null;
+                }
+            },
+
+            clearStaffPin() {
+                this.staffEnteredPin = '';
+                this.staffPinError = null;
+            },
+
+            async submitStaffPusimpelAttendance() {
+                if (this.staffEnteredPin.length < 6 || this.isSubmittingStaffPin) return;
+
+                this.isSubmittingStaffPin = true;
+                this.staffPinError = null;
+
+                try {
+                    const res = await fetch("{{ route('api.attendance.record') }}", {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                        },
+                        body: JSON.stringify({
+                            user_id: "{{ auth()->id() }}",
+                            nik: "{{ auth()->user()?->nik }}",
+                            user_name: "{{ auth()->user()?->name }}",
+                            pin: this.staffEnteredPin,
+                            secret: this.staffEnteredPin,
+                            verify_mode: 'PIN',
+                            is_staff_pusimpel: true,
+                            slot_type: this.activeSlotType,
+                            catatan: '[Verifikasi PIN Staff Pusimpel (Pengganti Fingerprint)]'
+                        })
+                    });
+
+                    const json = await res.json();
+
+                    if (res.ok && json.success) {
+                        this.staffPinModal = false;
+                        if (this.myAttendanceSlots) {
+                            this.myAttendanceSlots[this.activeSlotType] = json.data || true;
+                        }
+                        this.alarmBannerVisible = false;
+                        this.isAlarmModalOpen = false;
+                        this.verificationStep = 3;
+                        this.verificationModal = true;
+                    } else {
+                        this.staffPinError = json.message || 'PIN Tidak Dikenali';
+                        this.staffEnteredPin = '';
+                        this.isSubmittingStaffPin = false;
+                    }
+                } catch (e) {
+                    console.error('Staff Pusimpel PIN Attendance error:', e);
+                    this.staffPinError = 'Terjadi kesalahan jaringan.';
+                    this.isSubmittingStaffPin = false;
+                }
+            },
+
             async submitFinalAttendance() {
                 if (this.isSubmitting) return;
+
+                if (!this.capturedPhoto) {
+                    alert('Foto swafoto wajib diambil langsung menggunakan kamera terlebih dahulu.');
+                    return;
+                }
 
                 if (this.isLateCheckIn && (!this.lateReason || !this.lateReason.trim())) {
                     alert('Waktu jam operasional telah lewat (' + this.lateDurationMinutes + ' Menit). Anda wajib mengisi alasan keterlambatan sebelum presensi dapat dikirim.');
@@ -6144,6 +6516,8 @@
                         notes: finalNotes,
                         foto: this.capturedPhoto || '',
                         foto_url: this.capturedPhoto || '',
+                        photo_source: 'live_camera',
+                        is_live_capture: 1,
                         is_within_radius: (this.calculatedDistance <= this.targetOfficeRadius) ? 1 : 0
                     };
 
@@ -6164,6 +6538,8 @@
                         if (this.myAttendanceSlots) {
                             this.myAttendanceSlots[this.activeSlotType] = json.data;
                         }
+                        this.alarmBannerVisible = false;
+                        this.isAlarmModalOpen = false;
                         this.verificationStep = 3;
                     } else {
                         alert(json.message || 'Gagal menyimpan presensi. Silakan periksa koneksi data Anda.');
@@ -7372,27 +7748,34 @@
             totalDirektur() {
                 return this.employeesList.filter(u => u.role === 'direktur').length;
             },
+            totalStaffPusimpel() {
+                return this.employeesList.filter(u => u.role === 'staffPusimpel').length;
+            },
             totalKaryawan() {
                 return this.employeesList.filter(u => u.role === 'karyawan').length;
             },
             getRoleColor(role) {
                 if (role === 'staffIT') return '#0D9488';
                 if (role === 'direktur') return '#7C3AED';
+                if (role === 'staffPusimpel') return '#0284C7';
                 return '#316BF3';
             },
             getRoleDisplayName(role) {
                 if (role === 'staffIT') return 'Superadmin';
                 if (role === 'direktur') return 'Admin';
+                if (role === 'staffPusimpel') return 'Staff Pusimpel';
                 return 'Pengguna';
             },
             getRoleIcon(role) {
                 if (role === 'staffIT') return 'terminal';
                 if (role === 'direktur') return 'admin_panel_settings';
+                if (role === 'staffPusimpel') return 'badge';
                 return 'person';
             },
             getRoleBootstrapIcon(role) {
                 if (role === 'staffIT' || role === 'superadmin') return 'bi bi-person-fill-gear';
                 if (role === 'direktur' || role === 'admin') return 'bi bi-person-fill-lock';
+                if (role === 'staffPusimpel') return 'bi bi-person-vcard';
                 return 'bi bi-person-fill';
             },
             getSortShortLabel(opt) {
@@ -7443,7 +7826,7 @@
                     return 'Satuan Pengendalian Kehilangan Air';
                 }
                 if (lower.includes('pusimpel') || lower.includes('it') || lower.includes('system') || lower.includes('admin')) {
-                    return 'PUSIMPEL IT & System';
+                    return 'Pusimpel';
                 }
                 if (lower.includes('direksi') || lower.includes('direktur')) {
                     return 'Dewan Direksi';
@@ -7506,7 +7889,7 @@
                             if (cmpDept !== 0) return cmpDept;
                             return (a.name || '').localeCompare(b.name || '');
                         case 'role':
-                            const roleWeight = r => (r === 'staffIT' ? 0 : (r === 'direktur' ? 1 : 2));
+                            const roleWeight = r => (r === 'staffIT' ? 0 : (r === 'direktur' ? 1 : (r === 'staffPusimpel' ? 2 : 3)));
                             const cmpRole = roleWeight(a.role) - roleWeight(b.role);
                             if (cmpRole !== 0) return cmpRole;
                             return (a.name || '').localeCompare(b.name || '');
@@ -7537,8 +7920,8 @@
                 const user = this.employeesList.find(u => String(u.id) === String(this.changeRoleData.id));
                 if (!user) return;
                 const newRole = this.changeRoleData.selectedRole;
-                const newPosition = (newRole === 'direktur' ? 'Direktur Utama' : (newRole === 'staffIT' ? 'Staff IT & System' : 'Staff Lapangan'));
-                const newDepartment = (newRole === 'direktur' ? 'Dewan Direksi' : (newRole === 'staffIT' ? 'PUSIMPEL IT & System' : user.department));
+                const newPosition = (newRole === 'direktur' ? 'Direktur Utama' : (newRole === 'staffIT' ? 'Staff IT & System' : (newRole === 'staffPusimpel' ? 'Staff Pusimpel' : 'Staff Lapangan')));
+                const newDepartment = (newRole === 'direktur' ? 'Dewan Direksi' : (newRole === 'staffIT' ? 'Pusimpel' : (newRole === 'staffPusimpel' ? 'Pusimpel' : user.department)));
 
                 try {
                     const res = await fetch('/api/employees/' + user.id, {

@@ -7,6 +7,72 @@ use App\Models\Presensi;
 
 class PresensiPunctualityTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        \App\Models\SystemSetting::updateSetting('operational_hours', [
+            'masuk' => '08:00',
+            'istirahat_keluar' => '12:00',
+            'istirahat_masuk' => '13:00',
+            'pulang' => '17:00',
+            'toleransi_menit' => 15,
+            'auto_lock_outside' => true,
+            'hari_kerja' => 'Senin - Jumat (5 Hari Kerja)',
+            'daily_schedules' => [
+                [
+                    'day_of_week' => 1,
+                    'day_name' => 'Senin',
+                    'is_work_day' => true,
+                    'masuk' => '07:45',
+                    'istirahat_keluar' => '11:30',
+                    'istirahat_masuk' => '13:00',
+                    'pulang' => '16:45',
+                    'toleransi_menit' => 20,
+                ],
+                [
+                    'day_of_week' => 2,
+                    'day_name' => 'Selasa',
+                    'is_work_day' => true,
+                    'masuk' => '08:00',
+                    'istirahat_keluar' => '12:00',
+                    'istirahat_masuk' => '13:00',
+                    'pulang' => '17:00',
+                    'toleransi_menit' => 15,
+                ],
+                [
+                    'day_of_week' => 3,
+                    'day_name' => 'Rabu',
+                    'is_work_day' => true,
+                    'masuk' => '08:00',
+                    'istirahat_keluar' => '12:00',
+                    'istirahat_masuk' => '13:00',
+                    'pulang' => '17:00',
+                    'toleransi_menit' => 15,
+                ],
+                [
+                    'day_of_week' => 4,
+                    'day_name' => 'Kamis',
+                    'is_work_day' => true,
+                    'masuk' => '08:00',
+                    'istirahat_keluar' => '12:00',
+                    'istirahat_masuk' => '13:00',
+                    'pulang' => '17:00',
+                    'toleransi_menit' => 15,
+                ],
+                [
+                    'day_of_week' => 5,
+                    'day_name' => 'Jumat',
+                    'is_work_day' => true,
+                    'masuk' => '08:00',
+                    'istirahat_keluar' => '11:30',
+                    'istirahat_masuk' => '13:00',
+                    'pulang' => '17:00',
+                    'toleransi_menit' => 15,
+                ],
+            ],
+        ]);
+    }
+
     /**
      * Test Senin masuk: jadwal 07:45 + toleransi 20 menit = batas 08:05 WIB
      */

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Office;
 use App\Models\Presensi;
 use App\Models\User;
+use App\Services\AttendancePhotoService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -38,12 +39,32 @@ class ApprovalController extends Controller
     {
         $userId = trim($request->input('user_id') ?? $request->query('user_id') ?? '');
         $role   = trim($request->input('role') ?? $request->query('role') ?? 'karyawan');
+        $actorRole = trim($request->input('actor_role') ?? $request->query('actor_role') ?? '');
+        $caller = auth()->user();
+
+        $isAdmin = ($caller && $caller->isDirektur()) || $role === 'direktur' || $actorRole === 'direktur';
+        $isSuperadmin = ($caller && $caller->isStaffIT()) || $role === 'staffIT' || $actorRole === 'staffIT';
+
+        // Validasi Otorisasi: Hanya superadmin yang dapat melihat riwayat absensi staff pusimpel, admin tidak bisa
+        if (!empty($userId)) {
+            $targetUser = User::where('id', $userId)->orWhere('nik', $userId)->first();
+            if ($targetUser && $targetUser->isStaffPusimpel()) {
+                $isSelf = ($caller && ($caller->id == $targetUser->id || $caller->nik === $targetUser->nik));
+                if ($isAdmin && !$isSuperadmin && !$isSelf) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Hanya superadmin yang dapat melihat riwayat absensi staff pusimpel, admin tidak memiliki hak akses.',
+                        'data'    => [],
+                    ], 403);
+                }
+            }
+        }
 
         $query = Presensi::whereNotNull('approval_status')
             ->where('approval_status', '!=', '');
 
-        // Jika role karyawan, batasi hanya permohonan miliknya sendiri
-        if ($role === 'karyawan' && !empty($userId)) {
+        // Jika role karyawan atau staffPusimpel, batasi hanya permohonan miliknya sendiri
+        if (in_array($role, ['karyawan', 'staffPusimpel']) && !empty($userId)) {
             $query->where(function ($q) use ($userId) {
                 $q->where('pgw_id', $userId)
                   ->orWhere('nik', $userId);
@@ -64,6 +85,12 @@ class ApprovalController extends Controller
                           });
                   });
             });
+
+            if ($isAdmin && !$isSuperadmin) {
+                // Admin tidak bisa melihat riwayat presensi / pengajuan approval staff pusimpel
+                $staffPusimpelNiks = User::where('role', 'staffPusimpel')->pluck('nik');
+                $query->whereNotIn('nik', $staffPusimpelNiks);
+            }
         }
 
         $records = $query->orderBy('waktu', 'desc')->orderBy('id', 'desc')->get();
@@ -113,6 +140,13 @@ class ApprovalController extends Controller
                 'distance_hq'          => (string)$p->jarak_hq,
                 'foto_url'             => (string)$p->foto_url,
                 'is_late'              => $p->is_late,
+                'isLate'               => $p->is_late,
+                'late_reason'          => $p->late_reason,
+                'lateReason'           => $p->late_reason,
+                'late_minutes'         => $p->late_minutes,
+                'lateMinutes'          => $p->late_minutes,
+                'clean_purpose'        => $p->clean_purpose,
+                'cleanPurpose'         => $p->clean_purpose,
                 'reviewed_by'          => $p->reviewed_by,
                 'reviewed_at'          => $p->reviewed_at ? $p->reviewed_at->format('Y-m-d H:i:s') : null,
                 'review_notes'         => $p->review_notes,
@@ -159,32 +193,68 @@ class ApprovalController extends Controller
 
         $lokasi        = $request->input('lokasi') ?? $request->input('location_name') ?? $request->input('location') ?? 'Pengajuan Permohonan';
         $catatan       = $request->input('catatan') ?? $request->input('reason') ?? $request->input('alasan') ?? '';
+        $lateReasonInput = trim((string)($request->input('late_reason') ?? $request->input('alasan_terlambat') ?? ''));
+        if (!empty($lateReasonInput) && !str_contains($catatan, '[TERLAMBAT')) {
+            $catatan = trim("[TERLAMBAT: {$lateReasonInput}] " . $catatan);
+        }
         $jarakHq       = $request->input('jarak_hq') ?? $request->input('distance_hq') ?? '0 m';
         $fotoUrl       = $request->input('foto_url') ?? $request->input('attachment_url') ?? $request->input('foto') ?? '';
-
-        // Simpan Base64 photo jika dikirim data URL
-        if (!empty($fotoUrl) && (str_starts_with($fotoUrl, 'data:image/') || str_contains($fotoUrl, ';base64,'))) {
-            $commaPos = strpos($fotoUrl, ',');
-            $base64Data = ($commaPos !== false) ? substr($fotoUrl, $commaPos + 1) : $fotoUrl;
-            $decoded = base64_decode($base64Data);
-
-            if ($decoded !== false && strlen($decoded) > 0) {
-                $ext = str_contains($fotoUrl, 'image/png') ? 'png' : 'jpg';
-                $fileName = 'approval_' . time() . '_' . uniqid() . '.' . $ext;
-                $uploadDir = public_path('uploads');
-                if (!\Illuminate\Support\Facades\File::exists($uploadDir)) {
-                    \Illuminate\Support\Facades\File::makeDirectory($uploadDir, 0755, true);
-                }
-                \Illuminate\Support\Facades\File::put($uploadDir . '/' . $fileName, $decoded);
-                $fotoUrl = '/uploads/' . $fileName;
-            }
-        }
 
         $user = User::where('id', $userId)->orWhere('nik', $nik ?: $userId)->first();
         if ($user) {
             $userId = (string)$user->id;
             $nik    = $user->nik;
             $name   = $name ?: $user->name;
+        }
+
+        $isStaffPusimpel = ($user && $user->isStaffPusimpel())
+            || (auth()->check() && auth()->user()->isStaffPusimpel())
+            || $request->input('verify_mode') === 'PIN'
+            || $request->boolean('is_staff_pusimpel');
+
+        // Simpan foto pengajuan ke direktori network share (\\192.168.0.14\foto\absen\{year}\{month})
+        // dan cadangan lokal dengan format berkas: Nama_JENISABSENSI_DDMMYY.ext
+        $rawPhoto = null;
+        if ($request->hasFile('foto') || $request->hasFile('photo') || $request->hasFile('image') || $request->hasFile('attachment')) {
+            $rawPhoto = $request->file('foto') ?? $request->file('photo') ?? $request->file('image') ?? $request->file('attachment');
+        } elseif (!empty($fotoUrl) && (str_starts_with($fotoUrl, 'data:image/') || str_contains($fotoUrl, ';base64,'))) {
+            $rawPhoto = $fotoUrl;
+        }
+
+        if ($rawPhoto) {
+            $rawName = $name ?: ($user?->name ?: 'Pegawai');
+            $cleanName = preg_replace('/[,.:;*?"<>|\\/\\\\]/', '', $rawName);
+            $cleanName = trim(preg_replace('/\s+/', '_', $cleanName), '_');
+            if (empty($cleanName)) {
+                $cleanName = 'Pegawai';
+            }
+
+            $normType = strtolower(str_replace(['_', ' ', '-'], '', $tipePengajuan ?: $slotType));
+            $jenisAbsensi = match ($normType) {
+                'luarradius'      => 'LUAR_RADIUS',
+                'lembur'          => 'LEMBUR',
+                'lemburdinihari'  => 'LEMBUR_DINI_HARI',
+                'izin'            => 'IZIN',
+                'sakit'           => 'SAKIT',
+                'cuti'            => 'CUTI',
+                'masuk'           => 'MASUK',
+                'istirahatkeluar' => 'ISTIRAHAT_KELUAR',
+                'istirahatmasuk'  => 'ISTIRAHAT_MASUK',
+                'pulang'          => 'PULANG',
+                default           => strtoupper(preg_replace('/[^A-Za-z0-9_]/', '', str_replace([' ', '-'], '_', $tipePengajuan ?: $slotType))),
+            };
+
+            $carbonDate = Carbon::parse($tanggal);
+            $saved = AttendancePhotoService::saveAttendancePhoto(
+                $rawPhoto,
+                $cleanName,
+                $jenisAbsensi,
+                $carbonDate
+            );
+
+            if ($saved['success']) {
+                $fotoUrl = $saved['url'];
+            }
         }
 
         $presensi = Presensi::create([
@@ -200,19 +270,21 @@ class ApprovalController extends Controller
             'alamat'          => $request->input('alamat') ?? $lokasi,
             'jarak_hq'        => $jarakHq,
             'foto_url'        => $fotoUrl,
-            'biometric_score' => 99.4,
+            'biometric_score' => $isStaffPusimpel ? 100.0 : 99.4,
             'catatan'         => $catatan,
             'status'          => 'Tepat Waktu',
-            'approval_status' => 'pending',
+            'approval_status' => $isStaffPusimpel ? 'approved' : 'pending',
+            'reviewed_by'     => $isStaffPusimpel ? 'Sistem (Otomatis - Staff Pusimpel)' : null,
+            'reviewed_at'     => $isStaffPusimpel ? Carbon::now('Asia/Jakarta') : null,
             'tipe_pengajuan'  => $tipePengajuan,
         ]);
 
         return response()->json([
             'success' => true,
-            'message' => 'Pengajuan presensi berhasil disimpan ke sistem.',
+            'message' => $isStaffPusimpel ? 'Presensi Staff Pusimpel berhasil dicatat dan otomatis disetujui.' : 'Pengajuan presensi berhasil disimpan ke sistem.',
             'data'    => [
                 'id'        => (string)$presensi->id,
-                'status'    => 'pending',
+                'status'    => $isStaffPusimpel ? 'approved' : 'pending',
                 'slot_type' => $slotType,
                 'waktu'     => $waktu,
             ],
@@ -244,6 +316,16 @@ class ApprovalController extends Controller
                 'message' => 'Data pengajuan presensi tidak ditemukan.',
                 'data'    => null,
             ], 404);
+        }
+
+        // Staff Pusimpel tidak memerlukan persetujuan
+        $targetUser = User::where('nik', $presensi->nik)->orWhere('id', $presensi->pgw_id)->first();
+        if ($targetUser && $targetUser->isStaffPusimpel()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Presensi Staff Pusimpel otomatis disetujui dan tidak memerlukan persetujuan.',
+                'data'    => null,
+            ], 403);
         }
 
         $presensi->approval_status = $status;

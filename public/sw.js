@@ -4,6 +4,7 @@
  */
 
 const CACHE_NAME = 'tirtafield-pwa-v1';
+const BASE_URL = '/tirtafield';
 
 self.addEventListener('install', (event) => {
     self.skipWaiting();
@@ -20,8 +21,8 @@ self.addEventListener('message', (event) => {
         const title = payload.title || 'Alarm Presensi Tirtafield';
         const options = {
             body: payload.body || 'Waktunya melakukan presensi mobile Tirtafield.',
-            icon: payload.icon || '/images/app.jpg',
-            badge: payload.badge || '/images/app.jpg',
+            icon: payload.icon || `${BASE_URL}/images/app.jpg`,
+            badge: payload.badge || `${BASE_URL}/images/app.jpg`,
             image: payload.image || null,
             tag: payload.tag || 'tirtafield-alarm-' + Date.now(),
             renotify: true,
@@ -29,7 +30,7 @@ self.addEventListener('message', (event) => {
             silent: false,
             vibrate: payload.vibrate || [500, 200, 500, 200, 500],
             timestamp: payload.timestamp || Date.now(),
-            data: payload.data || { url: '/dashboard' },
+            data: payload.data || { url: `${BASE_URL}/dashboard` },
             actions: [
                 { action: 'open_presensi', title: 'Buka Presensi' },
                 { action: 'dismiss_alarm', title: 'Tutup Alarm' }
@@ -47,9 +48,9 @@ self.addEventListener('push', (event) => {
     let data = {
         title: 'Pengingat Presensi Tirtafield',
         body: 'Waktunya melakukan presensi mobile Tirtafield.',
-        icon: '/images/app.jpg',
-        badge: '/images/app.jpg',
-        url: '/dashboard'
+        icon: `${BASE_URL}/images/app.jpg`,
+        badge: `${BASE_URL}/images/app.jpg`,
+        url: `${BASE_URL}/dashboard`
     };
 
     if (event.data) {
@@ -62,15 +63,15 @@ self.addEventListener('push', (event) => {
 
     const options = {
         body: data.body,
-        icon: data.icon || '/images/app.jpg',
-        badge: data.badge || '/images/app.jpg',
+        icon: data.icon || `${BASE_URL}/images/app.jpg`,
+        badge: data.badge || `${BASE_URL}/images/app.jpg`,
         image: data.image || null,
         tag: data.tag || 'tirtafield-notification-' + Date.now(),
         renotify: true,
         requireInteraction: true,
         vibrate: [500, 200, 500, 200, 500],
         timestamp: Date.now(),
-        data: { url: data.url || '/dashboard' },
+        data: { url: data.url || `${BASE_URL}/dashboard` },
         actions: [
             { action: 'open_presensi', title: 'Buka Presensi' },
             { action: 'dismiss_alarm', title: 'Tutup' }
@@ -92,7 +93,7 @@ self.addEventListener('notificationclick', (event) => {
 
     const targetUrl = (event.notification.data && event.notification.data.url) 
         ? event.notification.data.url 
-        : '/dashboard';
+        : `${BASE_URL}/dashboard`;
 
     event.waitUntil(
         clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
@@ -108,4 +109,3 @@ self.addEventListener('notificationclick', (event) => {
         })
     );
 });
-

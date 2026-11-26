@@ -5,16 +5,32 @@
 
     RewriteEngine On
 
-    # Handle Authorization Header
+    # 1. Force HTTPS jika diakses melalui protokol HTTP pada domain pusimpel.com
+    RewriteCond %{HTTPS} off
+    RewriteCond %{HTTP_HOST} ^(?:www\.)?pusimpel\.com$ [NC]
+    RewriteRule ^(.*)$ https://pusimpel.com/tirtafield/$1 [R=301,L]
+
+    # 2. Redirect /public/ or /public/index.php to clean base URL
+    RewriteCond %{THE_REQUEST} \s/tirtafield/public(?:/index\.php)?/?([^\s?]*) [NC]
+    RewriteRule ^ https://pusimpel.com/tirtafield/%1 [R=301,L,NE]
+
+    # 3. Redirect direct index.php requests to clean base URL
+    RewriteCond %{THE_REQUEST} \s/tirtafield/index\.php/?([^\s?]*) [NC]
+    RewriteRule ^ https://pusimpel.com/tirtafield/%1 [R=301,L,NE]
+
+    # 4. Handle Authorization and CSRF Headers
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
-    # Redirect Trailing Slashes If Not A Folder...
+    RewriteCond %{HTTP:x-xsrf-token} .
+    RewriteRule .* - [E=HTTP_X_XSRF_TOKEN:%{HTTP:X-XSRF-Token}]
+
+    # 5. Redirect Trailing Slashes If Not A Folder...
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteCond %{REQUEST_URI} (.+)/$
     RewriteRule ^ %1 [L,R=301]
 
-    # Send Requests To Front Controller...
+    # 6. Send Requests To Front Controller...
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ index.php [L]

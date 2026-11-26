@@ -1,0 +1,42 @@
+<IfModule mod_rewrite.c>
+    <IfModule mod_negotiation.c>
+        Options -MultiViews -Indexes
+    </IfModule>
+
+    RewriteEngine On
+
+    # 1. Force HTTPS jika diakses melalui protokol HTTP pada domain pusimpel.com
+    RewriteCond %{HTTPS} off
+    RewriteCond %{HTTP_HOST} ^(?:www\.)?pusimpel\.com$ [NC]
+    RewriteRule ^(.*)$ https://pusimpel.com/tirtafield/$1 [R=301,L]
+
+    # 2. Redirect uppercase / mixed case /TIRTAFIELD ke lowercase /tirtafield/
+    RewriteCond %{REQUEST_URI} ^/tirtafield [NC]
+    RewriteCond %{REQUEST_URI} !^/tirtafield
+    RewriteRule ^(.*)$ https://pusimpel.com/tirtafield/$1 [R=301,L]
+
+    # 3. Block direct access to sensitive hidden files, configs, and internal code
+    RewriteRule ^(\.env|\.git|composer\.(json|lock)|package(-lock)?\.json|artisan|phpunit\.xml) - [F,L,NC]
+    RewriteRule ^(app|bootstrap|config|database|resources|tests|vendor|legacy_backup|scratch)(?:/|$) - [F,L,NC]
+    RewriteRule ^storage/(framework|logs)(?:/|$) - [F,L,NC]
+    RewriteRule \.(sql|log|cache|iml|bak)$ - [F,L,NC]
+
+    # 4. Redirect /public/index.php or /public to clean URL without /public
+    RewriteCond %{THE_REQUEST} \s/tirtafield/public(?:/index\.php)?/?([^\s?]*) [NC]
+    RewriteRule ^ /tirtafield/%1 [R=301,L,NE]
+
+    # 5. Redirect direct /index.php requests to clean URL
+    RewriteCond %{THE_REQUEST} \s/tirtafield/index\.php/?([^\s?]*) [NC]
+    RewriteRule ^ /tirtafield/%1 [R=301,L,NE]
+
+    # 6. Handle Authorization and CSRF Headers
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+    RewriteCond %{HTTP:x-xsrf-token} .
+    RewriteRule .* - [E=HTTP_X_XSRF_TOKEN:%{HTTP:X-XSRF-Token}]
+
+    # 7. Internally rewrite all requests into public folder
+    RewriteCond %{REQUEST_URI} !^/tirtafield/public/ [NC]
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>

@@ -36,6 +36,15 @@ class Presensi extends Model
         'review_notes',
     ];
 
+    protected static function booted()
+    {
+        static::saving(function ($model) {
+            if (empty($model->pgw_nup) && !empty($model->nik)) {
+                $model->pgw_nup = $model->nik;
+            }
+        });
+    }
+
     protected $casts = [
         'tanggal' => 'date:Y-m-d',
         'latitude' => 'float',
@@ -47,6 +56,50 @@ class Presensi extends Model
     public function user()
     {
         return $this->belongsTo(User::class, 'nik', 'nik');
+    }
+
+    public function getFotoUrlAttribute($value): string
+    {
+        if (empty($value)) {
+            return '';
+        }
+
+        // Data URI Base64 (jika belum disimpan ke storage)
+        if (str_starts_with($value, 'data:image/')) {
+            return $value;
+        }
+
+        // Jika value sudah memuat path foto-absen
+        if (str_contains($value, 'foto-absen/')) {
+            if (str_starts_with($value, 'http://') || str_starts_with($value, 'https://')) {
+                return $value;
+            }
+            $trimmed = ltrim($value, '/');
+            if (str_starts_with($trimmed, 'tirtafield/')) {
+                $trimmed = substr($trimmed, 11);
+            }
+            return asset($trimmed);
+        }
+
+        // Ekstrak nama berkas foto
+        $fileName = basename(parse_url($value, PHP_URL_PATH) ?: $value);
+        if (!empty($fileName) && preg_match('/\.(jpg|jpeg|png|webp)$/i', $fileName)) {
+            $date = $this->tanggal ? Carbon::parse($this->tanggal) : ($this->created_at ?: Carbon::now('Asia/Jakarta'));
+            $year = $date->format('Y');
+            $monthName = \App\Services\AttendancePhotoService::getBulanIndo((int)$date->format('n'));
+
+            return asset("foto-absen/{$year}/{$monthName}/{$fileName}");
+        }
+
+        if (str_starts_with($value, 'http://') || str_starts_with($value, 'https://')) {
+            return $value;
+        }
+
+        $trimmed = ltrim($value, '/');
+        if (str_starts_with($trimmed, 'tirtafield/')) {
+            $trimmed = substr($trimmed, 11);
+        }
+        return asset($trimmed);
     }
 
     public function getFormattedTipePengajuanAttribute(): string
@@ -252,6 +305,90 @@ class Presensi extends Model
         return (string)$this->punctuality['status'];
     }
 
+    public function getLateMinutesAttribute(): ?int
+    {
+        $status = (string)($this->status ?: '');
+        $notes = (string)($this->catatan ?: '');
+
+        if (preg_match('/\(?(\d+)\s*(?:mnt|menit|m)\)?/i', $status, $m)) {
+            return (int)$m[1];
+        }
+        if (preg_match('/\(?(\d+)\s*(?:mnt|menit|m)\)?/i', $notes, $m)) {
+            return (int)$m[1];
+        }
+        return $this->punctuality['late_minutes'] ?? null;
+    }
+
+    public function getLateReasonAttribute(): string
+    {
+        $notes = trim((string)($this->catatan ?: ''));
+        if (empty($notes)) {
+            return '';
+        }
+
+        // 1. Format standar: [TERLAMBAT ...: alasan ...]
+        if (preg_match('/\[TERLAMBAT[^\]]*?:\s*([^\]]+)\]/i', $notes, $m)) {
+            return trim($m[1]);
+        }
+
+        // 2. Format teks setelah kurung: [TERLAMBAT ...] alasan ...
+        if (preg_match('/\[TERLAMBAT[^\]]*\]\s*[:\-–]?\s*([^\[\n]+)/i', $notes, $m)) {
+            $cand = trim($m[1]);
+            if (!empty($cand) && !str_contains(strtolower($cand), 'presensi operasional') && !str_contains(strtolower($cand), 'presensi lapangan')) {
+                return $cand;
+            }
+        }
+
+        // 3. Jika status terlambat dan ada catatan khusus
+        if ($this->is_late) {
+            $clean = preg_replace('/\[TERLAMBAT[^\]]*\]\s*/i', '', $notes);
+            $clean = preg_replace('/\[(?:Presensi\s+(?:Lapangan|Kantor)[^\]]*)\]\s*/i', '', $clean);
+            $clean = trim($clean);
+            if (!empty($clean) && !str_contains(strtolower($clean), 'presensi operasional') && !str_contains(strtolower($clean), 'presensi lapangan')) {
+                return $clean;
+            }
+        }
+
+        return '';
+    }
+
+    public function getCleanPurposeAttribute(): string
+    {
+        $notes = trim((string)($this->catatan ?: ''));
+        if (empty($notes)) {
+            return 'Presensi kehadiran operasional lapangan PERUMDA Tirta Kepri';
+        }
+
+        $clean = preg_replace('/\[TERLAMBAT[^\]]*\]\s*/i', '', $notes);
+        $clean = preg_replace('/\[(?:Presensi\s+(?:Lapangan|Kantor)[^\]]*)\]\s*/i', '', $clean);
+        $clean = trim($clean);
+
+        if (empty($clean) || str_contains(strtolower($clean), 'presensi operasional') || str_contains(strtolower($clean), 'presensi lapangan')) {
+            return 'Presensi kehadiran operasional lapangan PERUMDA Tirta Kepri';
+        }
+
+        return $clean;
+    }
+
+    public function getCatatanReviewerAttribute(): ?string
+    {
+        return $this->review_notes;
+    }
+
+    public function getExtraNotesAttribute(): ?string
+    {
+        $clean = $this->clean_purpose;
+        if (empty($clean) || in_array($clean, [
+            'Presensi kehadiran operasional lapangan PERUMDA Tirta Kepri',
+            'Penugasan Lapangan',
+            'Lokasi Tugas Lapangan',
+            $this->lokasi
+        ])) {
+            return null;
+        }
+        return $clean;
+    }
+
     /**
      * Map data presensi ke struktur slot respons Flutter / Web
      */
@@ -271,6 +408,8 @@ class Presensi extends Model
             'biometric'     => (float)($this->biometric_score ?: 99.4),
             'status'        => $punctuality['label'],
             'is_late'       => (bool)$punctuality['is_late'],
+            'late_reason'   => $this->late_reason,
+            'late_minutes'  => $this->late_minutes,
             'approval'      => (string)($this->approval_status ?: 'pending'),
         ];
     }
@@ -332,8 +471,12 @@ class Presensi extends Model
         }
 
         $foto = (string)($this->foto_url ?: '');
-        if ($foto && !str_starts_with($foto, 'http') && !str_starts_with($foto, 'data:') && !str_starts_with($foto, '/')) {
-            $foto = '/' . $foto;
+        if ($foto && !str_starts_with($foto, 'http') && !str_starts_with($foto, 'data:')) {
+            $trimmed = ltrim($foto, '/');
+            if (str_starts_with($trimmed, 'tirtafield/')) {
+                $trimmed = substr($trimmed, 11);
+            }
+            $foto = asset($trimmed);
         }
 
         return [
@@ -348,7 +491,13 @@ class Presensi extends Model
             'waktu'             => $waktuClean,
             'status'            => $punctuality['label'],
             'isLate'            => (bool)$isLate,
+            'lateReason'        => $this->late_reason,
+            'late_reason'       => $this->late_reason,
+            'lateMinutes'       => $this->late_minutes,
+            'late_minutes'      => $this->late_minutes,
             'absenUntukApa'     => (string)($this->catatan ?: 'Presensi kehadiran operasional lapangan PERUMDA Tirta Kepri'),
+            'cleanPurpose'      => $this->clean_purpose,
+            'clean_purpose'     => $this->clean_purpose,
             'catatan'           => (string)($this->catatan ?: ''),
             'location'          => (string)($this->lokasi ?: 'Lokasi Tugas Lapangan'),
             'lokasi'            => (string)($this->lokasi ?: 'Lokasi Tugas Lapangan'),
