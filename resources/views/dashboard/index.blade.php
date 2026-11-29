@@ -21,9 +21,9 @@
     </div>
 
     {{-- ========================================================================= --}}
-    {{-- ROLE 1 & 4: KARYAWAN & STAFF PUSIMPEL (Matching HomeKaryawanScreen.dart)     --}}
+    {{-- ROLE 1, 4 & 5: KARYAWAN, STAFF PUSIMPEL & PUSIMPEL (Matching HomeKaryawanScreen.dart) --}}
     {{-- ========================================================================= --}}
-    @if (auth()->user()?->isKaryawan() || auth()->user()?->isStaffPusimpel())
+    @if (auth()->user()?->isKaryawan() || auth()->user()?->isStaffPusimpel() || auth()->user()?->isPusimpel())
         
         {{-- TAB 0: BERANDA KARYAWAN --}}
         <div x-show="activeTab === 'beranda'" x-transition:enter="transition ease-out duration-150" x-transition:enter-start="opacity-0" x-transition:enter-end="opacity-100" class="space-y-4">
@@ -59,20 +59,33 @@
                             <span class="truncate">Penempatan: {{ $userOffice?->nama_kantor ?? auth()->user()?->office_name ?? 'Kantor Pusat PERUMDA Tirta Kepri' }}</span>
                             <span class="px-1.5 py-0.2 bg-[#0051D5] text-white text-[10px] font-bold rounded-md ml-1 shrink-0">Radius {{ $userOffice?->radius ?? 100 }}m</span>
                         </div>
-                        <div class="inline-flex items-center space-x-1 px-2.5 py-1 rounded-xl {{ ($todaySchedule['is_work_day'] ?? true) ? 'bg-emerald-50 border border-emerald-200 text-emerald-800' : 'bg-slate-100 border border-slate-200 text-slate-700' }} text-[11px] font-bold">
-                            <span class="material-symbols-rounded text-sm">{{ ($todaySchedule['is_work_day'] ?? true) ? 'schedule' : 'beach_access' }}</span>
-                            <span>{{ ($todaySchedule['is_work_day'] ?? true) ? ('Jam Kerja: ' . ($todaySchedule['masuk'] ?? '08:00') . ' - ' . ($todaySchedule['pulang'] ?? '17:00') . ' WIB (Toleransi ' . ($todaySchedule['toleransi_menit'] ?? 15) . ' mnt)') : 'Hari Libur Operasional' }}</span>
-                        </div>
+                        @if (!empty($isWeekend))
+                            <div class="inline-flex items-center space-x-1 px-2.5 py-1 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 text-[11px] font-bold">
+                                <span class="material-symbols-rounded text-sm">schedule</span>
+                                <span>Jadwal Akhir Pekan ({{ $todaySchedule['day_name'] ?? 'Sabtu/Minggu' }}): Jam Fleksibel · 2 Sesi (Masuk & Pulang)</span>
+                            </div>
+                        @else
+                            <div class="inline-flex items-center space-x-1 px-2.5 py-1 rounded-xl {{ ($todaySchedule['is_work_day'] ?? true) ? 'bg-emerald-50 border border-emerald-200 text-emerald-800' : 'bg-slate-100 border border-slate-200 text-slate-700' }} text-[11px] font-bold">
+                                <span class="material-symbols-rounded text-sm">{{ ($todaySchedule['is_work_day'] ?? true) ? 'schedule' : 'beach_access' }}</span>
+                                <span>{{ ($todaySchedule['is_work_day'] ?? true) ? ('Jam Kerja: ' . ($todaySchedule['masuk'] ?? '08:00') . ' - ' . ($todaySchedule['pulang'] ?? '17:00') . ' WIB (Toleransi ' . ($todaySchedule['toleransi_menit'] ?? 15) . ' mnt)') : 'Hari Libur Operasional' }}</span>
+                            </div>
+                        @endif
                     </div>
                 </div>
             </div>
 
-            {{-- 2. 4 DEDICATED ATTENDANCE ACTIONS (Matching CorporateAttendanceCards.dart exactly) --}}
+            {{-- 2. DEDICATED ATTENDANCE ACTIONS (4 Sesi untuk Senin-Jumat, 2 Sesi untuk Sabtu-Minggu) --}}
             <div class="space-y-3">
                 <!-- Section Header -->
                 <div class="flex items-center justify-between px-1">
                     <h2 class="text-[17px] font-bold text-[#131B2E] tracking-tight">Presensi Hari Ini</h2>
-                    <span class="text-xs font-medium text-[#64748B]">4 Sesi Presensi ({{ $todaySchedule['day_name'] ?? 'Hari Ini' }})</span>
+                    <span class="text-xs font-medium text-[#64748B]">
+                        @if (!empty($isWeekend))
+                            2 Sesi Presensi ({{ $todaySchedule['day_name'] ?? 'Akhir Pekan' }})
+                        @else
+                            4 Sesi Presensi ({{ $todaySchedule['day_name'] ?? 'Hari Ini' }})
+                        @endif
+                    </span>
                 </div>
 
                 @php
@@ -88,6 +101,7 @@
 
                     $nowJakarta = \Carbon\Carbon::now('Asia/Jakarta');
                     $currentHi = $nowJakarta->format('H:i');
+                    $isWeekend = !empty($isWeekend) || ($nowJakarta->dayOfWeekIso >= 6);
                     $isWorkDay = (bool)($todaySchedule['is_work_day'] ?? true);
                     $isDiniHari = ($nowJakarta->hour < 7);
 
@@ -96,25 +110,35 @@
                     $jamIstirahatMasuk = $todaySchedule['istirahat_masuk'] ?? '13:00';
                     $jamPulang = $todaySchedule['pulang'] ?? '17:00';
 
-                    // Sesi presensi masuk dibuka mulai 1 jam sebelum jam masuk resmi
-                    try {
-                        $jamBukaMasuk = \Carbon\Carbon::createFromFormat('H:i', $jamMasuk)->subHour()->format('H:i');
-                    } catch (\Throwable $e) {
-                        $jamBukaMasuk = '07:00';
+                    if ($isWeekend) {
+                        // Khusus Sabtu & Minggu: tidak ditentukan jam masuk dan pulang (jam fleksibel)
+                        // Hanya 2 kali absen: Masuk dan Pulang
+                        $slot1Active = !$isSlot1Done;
+                        $slot2Active = false;
+                        $slot3Active = false;
+                        $slot4Active = $isSlot1Done && !$isSlot4Done;
+                        $isOvernightLemburPulang = false;
+                    } else {
+                        // Sesi presensi masuk dibuka mulai 1 jam sebelum jam masuk resmi
+                        try {
+                            $jamBukaMasuk = \Carbon\Carbon::createFromFormat('H:i', $jamMasuk)->subHour()->format('H:i');
+                        } catch (\Throwable $e) {
+                            $jamBukaMasuk = '07:00';
+                        }
+
+                        $isSlot1Time = ($currentHi >= $jamBukaMasuk);
+                        $isSlot2Time = ($currentHi >= $jamIstirahatKeluar);
+                        $isSlot3Time = ($currentHi >= $jamIstirahatKeluar);
+                        $isSlot4Time = ($currentHi >= $jamPulang);
+
+                        // Karyawan lembur hingga ganti hari dan pulang saat dini hari
+                        $isOvernightLemburPulang = (!empty($isOvernightActive) && !$isSlot4Done) || ($isDiniHari && $isSlot1Done && !$isSlot4Done);
+
+                        $slot1Active = $isWorkDay && !$isSlot1Done && $isSlot1Time && !$isDiniHari;
+                        $slot2Active = $isWorkDay && $isSlot1Done && !$isSlot2Done && $isSlot2Time && !$isDiniHari;
+                        $slot3Active = $isWorkDay && $isSlot2Done && !$isSlot3Done && $isSlot3Time && !$isDiniHari;
+                        $slot4Active = ($isWorkDay && $isSlot1Done && !$isSlot4Done && $isSlot4Time) || $isOvernightLemburPulang;
                     }
-
-                    $isSlot1Time = ($currentHi >= $jamBukaMasuk);
-                    $isSlot2Time = ($currentHi >= $jamIstirahatKeluar);
-                    $isSlot3Time = ($currentHi >= $jamIstirahatKeluar);
-                    $isSlot4Time = ($currentHi >= $jamPulang);
-
-                    // Karyawan lembur hingga ganti hari dan pulang saat dini hari
-                    $isOvernightLemburPulang = (!empty($isOvernightActive) && !$isSlot4Done) || ($isDiniHari && $isSlot1Done && !$isSlot4Done);
-
-                    $slot1Active = $isWorkDay && !$isSlot1Done && $isSlot1Time && !$isDiniHari;
-                    $slot2Active = $isWorkDay && $isSlot1Done && !$isSlot2Done && $isSlot2Time && !$isDiniHari;
-                    $slot3Active = $isWorkDay && $isSlot2Done && !$isSlot3Done && $isSlot3Time && !$isDiniHari;
-                    $slot4Active = ($isWorkDay && $isSlot1Done && !$isSlot4Done && $isSlot4Time) || $isOvernightLemburPulang;
                 @endphp
 
                 <!-- SLOT 1: PRESENSI MASUK -->
@@ -152,9 +176,9 @@
                                 <span class="material-symbols-rounded text-[22px]">login</span>
                             </div>
                             <div class="flex-1 pr-16">
-                                <div class="text-[11px] font-bold text-[#0051D5] tracking-wide uppercase">SESI PAGI</div>
+                                <div class="text-[11px] font-bold text-[#0051D5] tracking-wide uppercase">{{ $isWeekend ? 'SESI MASUK AKHIR PEKAN' : 'SESI PAGI' }}</div>
                                 <h3 class="text-base font-bold text-[#131B2E] mt-0.5">Presensi Masuk</h3>
-                                <p class="text-xs text-[#64748B] mt-0.5">Jadwal masuk: {{ $todaySchedule['masuk'] ?? '08:00' }} WIB (Toleransi {{ $todaySchedule['toleransi_menit'] ?? 15 }} mnt)</p>
+                                <p class="text-xs text-[#64748B] mt-0.5">{{ $isWeekend ? 'Jadwal akhir pekan: Jam fleksibel (Tidak ditentukan jam masuk & pulang)' : ('Jadwal masuk: ' . ($todaySchedule['masuk'] ?? '08:00') . ' WIB (Toleransi ' . ($todaySchedule['toleransi_menit'] ?? 15) . ' mnt)') }}</p>
                             </div>
                         </div>
                         <hr class="border-t border-[#EAEDFF] my-3">
@@ -192,6 +216,7 @@
                     </div>
                 @endif
 
+                @if (!$isWeekend)
                 <!-- SLOT 2: ISTIRAHAT KELUAR -->
                 @if ($isSlot2Done)
                     <div @click="openReceiptViewer('istirahatKeluar', 'Presensi Istirahat Keluar', '{{ $slot2Item['recorded_time'] ?? '' }}', '{{ $slot2Item['location'] ?? '' }}', '{{ $slot2Item['status'] ?? 'Selesai' }}', '{{ $slot2Item['foto_url'] ?? '' }}', '{{ $slot2Item['jarak_hq'] ?? '10 m' }}')"
@@ -349,6 +374,7 @@
                         </div>
                     </div>
                 @endif
+                @endif
 
                 <!-- SLOT 4: PRESENSI PULANG -->
                 @if ($isSlot4Done)
@@ -376,22 +402,28 @@
                     <div class="bg-white rounded-2xl border-2 border-[#316BF3] shadow-[0_8px_24px_rgba(49,107,243,0.18)] p-4 relative overflow-hidden">
                         <!-- Top-Right Ribbon: SESI AKTIF / LEMBUR DINI HARI -->
                         <div class="absolute top-0 right-0 px-3 py-1 bg-[#316BF3] rounded-bl-xl text-white text-[10px] font-bold tracking-wider">
-                            {{ $isOvernightLemburPulang ? 'LEMBUR DINI HARI' : 'SESI AKTIF' }}
+                            {{ $isWeekend ? 'SESI AKTIF' : ($isOvernightLemburPulang ? 'LEMBUR DINI HARI' : 'SESI AKTIF') }}
                         </div>
                         <div class="flex items-start space-x-3">
                             <div class="w-11 h-11 rounded-xl bg-[#DAE2FD] text-[#00288E] flex items-center justify-center text-lg shrink-0 mt-0.5">
                                 <span class="material-symbols-rounded text-[22px]">logout</span>
                             </div>
                             <div class="flex-1 pr-16">
-                                <div class="text-[11px] font-bold text-[#0051D5] tracking-wide uppercase">{{ $isOvernightLemburPulang ? 'SESI LEMBUR' : 'SESI SORE' }}</div>
+                                <div class="text-[11px] font-bold text-[#0051D5] tracking-wide uppercase">{{ $isWeekend ? 'SESI PULANG AKHIR PEKAN' : ($isOvernightLemburPulang ? 'SESI LEMBUR' : 'SESI SORE') }}</div>
                                 <h3 class="text-base font-bold text-[#131B2E] mt-0.5">{{ $isOvernightLemburPulang ? 'Presensi Pulang (Lembur Dini Hari)' : 'Presensi Pulang' }}</h3>
                                 <p class="text-xs text-[#64748B] mt-0.5">
-                                    {{ $isOvernightLemburPulang ? 'Kepulangan lembur kerja lintas hari · Menunggu persetujuan supervisor' : ('Batas jam kerja berakhir: ' . ($todaySchedule['pulang'] ?? '17:00') . ' WIB') }}
+                                    @if ($isWeekend)
+                                        Jadwal akhir pekan: Jam fleksibel (Dapat dilakukan kapan saja setelah presensi masuk)
+                                    @elseif ($isOvernightLemburPulang)
+                                        Kepulangan lembur kerja lintas hari · Menunggu persetujuan supervisor
+                                    @else
+                                        Batas jam kerja berakhir: {{ $todaySchedule['pulang'] ?? '17:00' }} WIB
+                                    @endif
                                 </p>
                             </div>
                         </div>
                         <hr class="border-t border-[#EAEDFF] my-3">
-                        <button type="button" @click="startAttendance('pulang', '{{ $isOvernightLemburPulang ? 'Presensi Pulang Lembur' : 'Presensi Pulang' }}')"
+                        <button type="button" @click="startAttendance('pulang', '{{ $isWeekend ? 'Presensi Pulang' : ($isOvernightLemburPulang ? 'Presensi Pulang Lembur' : 'Presensi Pulang') }}')"
                             class="w-full h-12 rounded-xl bg-[#316BF3] hover:bg-[#2558d4] text-white font-bold text-[15px] flex items-center justify-center space-x-2 shadow-sm transition-all">
                             <span class="material-symbols-rounded text-xl">location_on</span>
                             <span>{{ $isOvernightLemburPulang ? 'Lakukan Presensi Pulang Lembur' : 'Lakukan Presensi Pulang' }}</span>
@@ -399,21 +431,27 @@
                     </div>
                 @else
                     @php
-                        $slot4LockedReason = !$isWorkDay && !$isDiniHari
-                            ? 'Hari ini adalah hari libur operasional. Sesi presensi tidak dapat dibuka.'
-                            : (!$isSlot1Done
-                                ? 'Presensi Pulang baru dapat dilakukan setelah Anda melakukan Presensi Masuk.'
-                                : ($isDiniHari
-                                    ? 'Presensi Pulang lembur hanya dapat dibuka jika Anda memiliki riwayat presensi masuk.'
-                                    : 'Sesi Presensi Pulang belum dapat dilakukan! Jam pulang kantor dibuka pukul ' . $jamPulang . ' WIB.'));
-                        $slot4LockedSubtitle = !$isWorkDay && !$isDiniHari
-                            ? 'Hari Libur Operasional'
-                            : (!$isSlot1Done ? 'Sesi Sore · Belum Dimulai' : 'Sesi Sore · Belum Waktunya');
-                        $slot4LockedDesc = !$isWorkDay && !$isDiniHari
-                            ? 'Presensi tidak dibuka pada hari libur'
-                            : (!$isSlot1Done
-                                ? 'Tersedia setelah presensi masuk (Mulai ' . $jamPulang . ' WIB)'
-                                : 'Tersedia mulai pukul ' . $jamPulang . ' WIB');
+                        if ($isWeekend) {
+                            $slot4LockedReason = 'Presensi Pulang akhir pekan baru dapat dilakukan setelah Anda melakukan Presensi Masuk.';
+                            $slot4LockedSubtitle = 'Sesi Akhir Pekan · Menunggu Masuk';
+                            $slot4LockedDesc = 'Tersedia setelah Anda melakukan presensi masuk hari ini';
+                        } else {
+                            $slot4LockedReason = !$isWorkDay && !$isDiniHari
+                                ? 'Hari ini adalah hari libur operasional. Sesi presensi tidak dapat dibuka.'
+                                : (!$isSlot1Done
+                                    ? 'Presensi Pulang baru dapat dilakukan setelah Anda melakukan Presensi Masuk.'
+                                    : ($isDiniHari
+                                        ? 'Presensi Pulang lembur hanya dapat dibuka jika Anda memiliki riwayat presensi masuk.'
+                                        : 'Sesi Presensi Pulang belum dapat dilakukan! Jam pulang kantor dibuka pukul ' . $jamPulang . ' WIB.'));
+                            $slot4LockedSubtitle = !$isWorkDay && !$isDiniHari
+                                ? 'Hari Libur Operasional'
+                                : (!$isSlot1Done ? 'Sesi Sore · Belum Dimulai' : 'Sesi Sore · Belum Waktunya');
+                            $slot4LockedDesc = !$isWorkDay && !$isDiniHari
+                                ? 'Presensi tidak dibuka pada hari libur'
+                                : (!$isSlot1Done
+                                    ? 'Tersedia setelah presensi masuk (Mulai ' . $jamPulang . ' WIB)'
+                                    : 'Tersedia mulai pukul ' . $jamPulang . ' WIB');
+                        }
                     @endphp
                     <div @click="showLockedToast('{{ $slot4LockedReason }}')"
                         class="cursor-pointer opacity-80 bg-[#F2F3FF]/60 rounded-2xl border border-[#DAE2FD] p-4 flex items-center justify-between hover:border-slate-300 transition-all">
@@ -1653,7 +1691,7 @@
                                             ? 'bg-[#00288E]/10 text-[#00288E]'
                                             : 'bg-slate-200/60 text-[#64748B]')"
                                     class="text-[9px] font-semibold px-1.5 py-0.5 rounded-md truncate max-w-[50px]"
-                                    x-text="getDaySchedule(d.day).is_work_day ? (getDaySchedule(d.day).masuk || '08:00') : 'Libur'">
+                                    x-text="(d.day === 6 || d.day === 7) ? 'Fleksibel' : (getDaySchedule(d.day).is_work_day ? (getDaySchedule(d.day).masuk || '08:00') : 'Libur')">
                                 </span>
                             </button>
                         </template>
@@ -1697,52 +1735,71 @@
                                 </div>
                                 <div class="min-w-0 flex-1">
                                     <h4 class="text-[13px] font-bold text-[#131B2E]">Absensi 1: Masuk</h4>
-                                    <p class="text-[10.5px] text-[#64748B] truncate mt-0.5">Mulai jam kerja dan batas perhitungan keterlambatan</p>
+                                    <p class="text-[10.5px] text-[#64748B] truncate mt-0.5"
+                                        x-text="(opSelectedDay === 6 || opSelectedDay === 7) ? 'Jam masuk akhir pekan (fleksibel / tidak ditentukan jam)' : 'Mulai jam kerja dan batas perhitungan keterlambatan'"></p>
                                 </div>
                             </div>
                             <div class="bg-[#0051D5]/10 text-[#0051D5] border border-[#0051D5]/25 px-2.5 py-1.5 rounded-xl flex items-center space-x-1 shrink-0 ml-2">
                                 <span class="text-sm font-extrabold font-mono" x-text="opCurrentSchedule.masuk"></span>
-                                <span class="text-[10px] font-semibold">WIB</span>
+                                <span class="text-[10px] font-semibold" x-text="(opSelectedDay === 6 || opSelectedDay === 7) ? '' : 'WIB'"></span>
                             </div>
                         </div>
 
-                        <!-- Slot 2: Istirahat Keluar -->
-                        <div @click="openTimePicker('2', 'Absensi 2: Istirahat Keluar', 'istirahat_keluar')"
-                            class="bg-white rounded-2xl border border-[#DAE2FD]/80 p-3 shadow-2xs hover:border-[#D97706] hover:shadow-xs transition-all flex items-center justify-between cursor-pointer">
-                            <div class="flex items-center space-x-3 min-w-0 flex-1">
-                                <div class="w-10 h-10 rounded-full bg-[#D97706]/10 text-[#D97706] flex items-center justify-center shrink-0">
-                                    <span class="material-symbols-rounded text-xl">coffee</span>
-                                </div>
-                                <div class="min-w-0 flex-1">
-                                    <h4 class="text-[13px] font-bold text-[#131B2E]">Absensi 2: Istirahat Keluar</h4>
-                                    <p class="text-[10.5px] text-[#64748B] truncate mt-0.5"
-                                        x-text="opSelectedDay === 5 ? 'Istirahat siang Sholat Jumat (default: 11:30 WIB)' : 'Awal jam istirahat siang karyawan'"></p>
+                        <!-- Info Khusus Akhir Pekan (Sabtu & Minggu) -->
+                        <template x-if="opSelectedDay === 6 || opSelectedDay === 7">
+                            <div class="bg-sky-50 border border-sky-200 p-3.5 rounded-2xl flex items-start space-x-3 text-sky-800 text-xs">
+                                <span class="material-symbols-rounded text-xl shrink-0 text-sky-600 mt-0.5">info</span>
+                                <div>
+                                    <p class="font-bold">Ketentuan Khusus Hari <span x-text="opCurrentDayName"></span> (Akhir Pekan):</p>
+                                    <p class="text-[11.5px] text-sky-700 mt-0.5 leading-relaxed">
+                                        Jam masuk dan jam pulang tidak ditentukan (fleksibel). Khusus hari Sabtu dan Minggu hanya berlaku 2 kali absensi: <strong>Masuk</strong> dan <strong>Pulang</strong> (tanpa sesi istirahat &amp; tanpa batasan keterlambatan).
+                                    </p>
                                 </div>
                             </div>
-                            <div class="bg-[#D97706]/10 text-[#D97706] border border-[#D97706]/25 px-2.5 py-1.5 rounded-xl flex items-center space-x-1 shrink-0 ml-2">
-                                <span class="text-sm font-extrabold font-mono" x-text="opCurrentSchedule.istirahat_keluar"></span>
-                                <span class="text-[10px] font-semibold">WIB</span>
-                            </div>
-                        </div>
+                        </template>
 
-                        <!-- Slot 3: Istirahat Masuk -->
-                        <div @click="openTimePicker('3', 'Absensi 3: Istirahat Masuk', 'istirahat_masuk')"
-                            class="bg-white rounded-2xl border border-[#DAE2FD]/80 p-3 shadow-2xs hover:border-[#7C3AED] hover:shadow-xs transition-all flex items-center justify-between cursor-pointer">
-                            <div class="flex items-center space-x-3 min-w-0 flex-1">
-                                <div class="w-10 h-10 rounded-full bg-[#7C3AED]/10 text-[#7C3AED] flex items-center justify-center shrink-0">
-                                    <span class="material-symbols-rounded text-xl">work</span>
+                        <!-- Slot 2 & Slot 3: Hanya Berlaku untuk Senin - Jumat -->
+                        <template x-if="opSelectedDay !== 6 && opSelectedDay !== 7">
+                            <div class="space-y-2">
+                                <!-- Slot 2: Istirahat Keluar -->
+                                <div @click="openTimePicker('2', 'Absensi 2: Istirahat Keluar', 'istirahat_keluar')"
+                                    class="bg-white rounded-2xl border border-[#DAE2FD]/80 p-3 shadow-2xs hover:border-[#D97706] hover:shadow-xs transition-all flex items-center justify-between cursor-pointer">
+                                    <div class="flex items-center space-x-3 min-w-0 flex-1">
+                                        <div class="w-10 h-10 rounded-full bg-[#D97706]/10 text-[#D97706] flex items-center justify-center shrink-0">
+                                            <span class="material-symbols-rounded text-xl">coffee</span>
+                                        </div>
+                                        <div class="min-w-0 flex-1">
+                                            <h4 class="text-[13px] font-bold text-[#131B2E]">Absensi 2: Istirahat Keluar</h4>
+                                            <p class="text-[10.5px] text-[#64748B] truncate mt-0.5"
+                                                x-text="opSelectedDay === 5 ? 'Istirahat siang Sholat Jumat (default: 11:30 WIB)' : 'Awal jam istirahat siang karyawan'"></p>
+                                        </div>
+                                    </div>
+                                    <div class="bg-[#D97706]/10 text-[#D97706] border border-[#D97706]/25 px-2.5 py-1.5 rounded-xl flex items-center space-x-1 shrink-0 ml-2">
+                                        <span class="text-sm font-extrabold font-mono" x-text="opCurrentSchedule.istirahat_keluar"></span>
+                                        <span class="text-[10px] font-semibold">WIB</span>
+                                    </div>
                                 </div>
-                                <div class="min-w-0 flex-1">
-                                    <h4 class="text-[13px] font-bold text-[#131B2E]">Absensi 3: Istirahat Masuk</h4>
-                                    <p class="text-[10.5px] text-[#64748B] truncate mt-0.5"
-                                        x-text="opSelectedDay === 5 ? 'Selesai istirahat Sholat Jumat (default: 13:30 WIB)' : 'Selesai istirahat & kembali aktif bekerja'"></p>
+
+                                <!-- Slot 3: Istirahat Masuk -->
+                                <div @click="openTimePicker('3', 'Absensi 3: Istirahat Masuk', 'istirahat_masuk')"
+                                    class="bg-white rounded-2xl border border-[#DAE2FD]/80 p-3 shadow-2xs hover:border-[#7C3AED] hover:shadow-xs transition-all flex items-center justify-between cursor-pointer">
+                                    <div class="flex items-center space-x-3 min-w-0 flex-1">
+                                        <div class="w-10 h-10 rounded-full bg-[#7C3AED]/10 text-[#7C3AED] flex items-center justify-center shrink-0">
+                                            <span class="material-symbols-rounded text-xl">work</span>
+                                        </div>
+                                        <div class="min-w-0 flex-1">
+                                            <h4 class="text-[13px] font-bold text-[#131B2E]">Absensi 3: Istirahat Masuk</h4>
+                                            <p class="text-[10.5px] text-[#64748B] truncate mt-0.5"
+                                                x-text="opSelectedDay === 5 ? 'Selesai istirahat Sholat Jumat (default: 13:30 WIB)' : 'Selesai istirahat & kembali aktif bekerja'"></p>
+                                        </div>
+                                    </div>
+                                    <div class="bg-[#7C3AED]/10 text-[#7C3AED] border border-[#7C3AED]/25 px-2.5 py-1.5 rounded-xl flex items-center space-x-1 shrink-0 ml-2">
+                                        <span class="text-sm font-extrabold font-mono" x-text="opCurrentSchedule.istirahat_masuk"></span>
+                                        <span class="text-[10px] font-semibold">WIB</span>
+                                    </div>
                                 </div>
                             </div>
-                            <div class="bg-[#7C3AED]/10 text-[#7C3AED] border border-[#7C3AED]/25 px-2.5 py-1.5 rounded-xl flex items-center space-x-1 shrink-0 ml-2">
-                                <span class="text-sm font-extrabold font-mono" x-text="opCurrentSchedule.istirahat_masuk"></span>
-                                <span class="text-[10px] font-semibold">WIB</span>
-                            </div>
-                        </div>
+                        </template>
 
                         <!-- Slot 4: Pulang -->
                         <div @click="openTimePicker('4', 'Absensi 4: Pulang', 'pulang')"
@@ -1754,36 +1811,38 @@
                                 <div class="min-w-0 flex-1">
                                     <h4 class="text-[13px] font-bold text-[#131B2E]">Absensi 4: Pulang</h4>
                                     <p class="text-[10.5px] text-[#64748B] truncate mt-0.5"
-                                        x-text="opSelectedDay === 6 ? 'Jam kepulangan hari kerja setengah hari' : 'Waktu akhir jam kerja harian'"></p>
+                                        x-text="(opSelectedDay === 6 || opSelectedDay === 7) ? 'Jam kepulangan akhir pekan (fleksibel / tidak ditentukan jam)' : (opSelectedDay === 5 ? 'Jam kepulangan hari Jumat' : 'Waktu akhir jam kerja harian')"></p>
                                 </div>
                             </div>
                             <div class="bg-[#DC2626]/10 text-[#DC2626] border border-[#DC2626]/25 px-2.5 py-1.5 rounded-xl flex items-center space-x-1 shrink-0 ml-2">
                                 <span class="text-sm font-extrabold font-mono" x-text="opCurrentSchedule.pulang"></span>
-                                <span class="text-[10px] font-semibold">WIB</span>
+                                <span class="text-[10px] font-semibold" x-text="(opSelectedDay === 6 || opSelectedDay === 7) ? '' : 'WIB'"></span>
                             </div>
                         </div>
 
-                        <!-- Tolerance Slider Card -->
-                        <div class="bg-white rounded-2xl border border-[#DAE2FD]/80 p-3.5 shadow-2xs space-y-2.5">
-                            <div class="flex items-center justify-between">
-                                <span class="text-[13px] font-bold text-[#131B2E] truncate">
-                                    Toleransi Keterlambatan Hari <span x-text="opCurrentDayName"></span>
-                                </span>
-                                <span class="px-2.5 py-1 rounded-xl bg-[#00288E]/12 text-[#00288E] text-xs font-extrabold font-mono shrink-0">
-                                    <span x-text="opCurrentSchedule.toleransi_menit"></span> Menit
-                                </span>
+                        <!-- Tolerance Slider Card (Hanya Berlaku untuk Senin - Jumat) -->
+                        <template x-if="opSelectedDay !== 6 && opSelectedDay !== 7">
+                            <div class="bg-white rounded-2xl border border-[#DAE2FD]/80 p-3.5 shadow-2xs space-y-2.5">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[13px] font-bold text-[#131B2E] truncate">
+                                        Toleransi Keterlambatan Hari <span x-text="opCurrentDayName"></span>
+                                    </span>
+                                    <span class="px-2.5 py-1 rounded-xl bg-[#00288E]/12 text-[#00288E] text-xs font-extrabold font-mono shrink-0">
+                                        <span x-text="opCurrentSchedule.toleransi_menit"></span> Menit
+                                    </span>
+                                </div>
+                                <p class="text-[11px] text-[#64748B] leading-relaxed">
+                                    Pegawai yang melakukan presensi masuk hari <span x-text="opCurrentDayName"></span> setelah <span class="font-bold text-[#131B2E]" x-text="opCurrentSchedule.masuk"></span> + <span class="font-bold text-[#00288E]" x-text="opCurrentSchedule.toleransi_menit"></span> menit akan ditandai sebagai Terlambat dan wajib mengisi alasan.
+                                </p>
+                                <input type="range" min="0" max="60" step="5" x-model.number="opCurrentSchedule.toleransi_menit"
+                                    class="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-[#00288E]">
+                                <div class="flex justify-between text-[10px] text-[#64748B] font-medium pt-0.5">
+                                    <span>0 mnt (Ketat)</span>
+                                    <span>30 mnt</span>
+                                    <span>60 mnt</span>
+                                </div>
                             </div>
-                            <p class="text-[11px] text-[#64748B] leading-relaxed">
-                                Pegawai yang melakukan presensi masuk hari <span x-text="opCurrentDayName"></span> setelah <span class="font-bold text-[#131B2E]" x-text="opCurrentSchedule.masuk"></span> + <span class="font-bold text-[#00288E]" x-text="opCurrentSchedule.toleransi_menit"></span> menit akan ditandai sebagai Terlambat dan wajib mengisi alasan.
-                            </p>
-                            <input type="range" min="0" max="60" step="5" x-model.number="opCurrentSchedule.toleransi_menit"
-                                class="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-[#00288E]">
-                            <div class="flex justify-between text-[10px] text-[#64748B] font-medium pt-0.5">
-                                <span>0 mnt (Ketat)</span>
-                                <span>30 mnt</span>
-                                <span>60 mnt</span>
-                            </div>
-                        </div>
+                        </template>
                     </div>
                 </template>
 
@@ -2523,9 +2582,9 @@
                     <div class="w-16 h-16 rounded-2xl bg-[#E0F2FE] border border-[#BAE6FD] text-[#0284C7] flex items-center justify-center shadow-xs mb-3">
                         <span class="material-symbols-rounded text-3xl">fingerprint</span>
                     </div>
-                    <h2 id="staffPinModalTitle" class="text-lg font-bold text-[#131B2E] tracking-tight">Verifikasi PIN Staff Pusimpel</h2>
+                    <h2 id="staffPinModalTitle" class="text-lg font-bold text-[#131B2E] tracking-tight" x-text="isPusimpel ? 'Verifikasi PIN Pusimpel' : 'Verifikasi PIN Staff Pusimpel'"></h2>
                     <p class="text-xs text-[#64748B] mt-1 max-w-[280px]">
-                        Masukkan 6 digit PIN akun Anda sebagai verifikasi kehadiran presensi langsung tanpa swafoto.
+                        Masukkan 6 digit PIN akun Anda (sama seperti saat login) untuk verifikasi presensi langsung tanpa swafoto dan geolocation.
                     </p>
                 </div>
 
@@ -3035,13 +3094,13 @@
                             <div class="p-4 space-y-3.5">
                                 <!-- Receipt Header Badge -->
                                 <div class="flex justify-center">
-                                    <template x-if="isStaffPusimpel">
+                                    <template x-if="isStaffPusimpel || isPusimpel">
                                         <div class="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
                                             <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
-                                            <span>Otomatis Disetujui (Staff Pusimpel tidak memerlukan persetujuan)</span>
+                                            <span>Otomatis Disetujui (Role Pusimpel tidak memerlukan persetujuan)</span>
                                         </div>
                                     </template>
-                                    <template x-if="!isStaffPusimpel">
+                                    <template x-if="!isStaffPusimpel && !isPusimpel">
                                         <div class="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-[#EAEDFF] border border-[#DAE2FD] text-xs font-semibold text-[#131B2E]">
                                             <span class="w-2 h-2 rounded-full bg-[#0051D5] animate-pulse"></span>
                                             <span>Pending: Menunggu Disetujui oleh Direktur</span>
@@ -5100,8 +5159,10 @@
 <script>
     function tirtafieldApp() {
         return {
-            activeTab: '{{ (auth()->user()?->isKaryawan() || auth()->user()?->isStaffPusimpel()) ? 'beranda' : 'dashboard' }}',
+            activeTab: '{{ (auth()->user()?->isKaryawan() || auth()->user()?->isStaffPusimpel() || auth()->user()?->isPusimpel()) ? 'beranda' : 'dashboard' }}',
             isStaffPusimpel: {{ auth()->user()?->isStaffPusimpel() ? 'true' : 'false' }},
+            isPusimpel: {{ auth()->user()?->isPusimpel() ? 'true' : 'false' }},
+            isWeekend: {{ !empty($isWeekend) ? 'true' : 'false' }},
             staffPinModal: false,
             staffEnteredPin: '',
             staffPinError: null,
@@ -5772,6 +5833,36 @@
             },
 
             getCurrentActiveSlotForReminder() {
+                const isSlot1Done = !!(this.myAttendanceSlots && (this.myAttendanceSlots.masuk || this.myAttendanceSlots.Masuk));
+                const isSlot2Done = !!(this.myAttendanceSlots && (this.myAttendanceSlots.istirahatKeluar || this.myAttendanceSlots.istirahat_keluar));
+                const isSlot3Done = !!(this.myAttendanceSlots && (this.myAttendanceSlots.istirahatMasuk || this.myAttendanceSlots.istirahat_masuk));
+                const isSlot4Done = !!(this.myAttendanceSlots && (this.myAttendanceSlots.pulang || this.myAttendanceSlots.Pulang));
+
+                // Khusus hari Sabtu dan Minggu (Akhir Pekan): jam fleksibel, hanya Masuk dan Pulang
+                if (this.isWeekend) {
+                    if (!isSlot1Done) {
+                        return {
+                            type: 'masuk',
+                            title: 'Presensi Masuk',
+                            time: 'Fleksibel',
+                            body: this.isStaffPusimpel || this.isPusimpel
+                                ? 'Sesi presensi masuk akhir pekan aktif. Buka untuk verifikasi PIN kehadiran.'
+                                : 'Sesi presensi masuk akhir pekan aktif (jam fleksibel). Segera lakukan presensi kehadiran Anda.'
+                        };
+                    }
+                    if (!isSlot4Done) {
+                        return {
+                            type: 'pulang',
+                            title: 'Presensi Pulang',
+                            time: 'Fleksibel',
+                            body: this.isStaffPusimpel || this.isPusimpel
+                                ? 'Sesi presensi pulang akhir pekan aktif. Buka untuk verifikasi PIN kepulangan.'
+                                : 'Sesi presensi pulang akhir pekan aktif (jam fleksibel). Jangan lupa lakukan presensi kepulangan Anda.'
+                        };
+                    }
+                    return null;
+                }
+
                 const sched = this.opTodaySchedule;
                 if (!sched || sched.is_work_day === false) {
                     if (this.isOvernightActive && !(this.myAttendanceSlots && (this.myAttendanceSlots.pulang || this.myAttendanceSlots.Pulang))) {
@@ -5790,11 +5881,6 @@
                 const now = new Date();
                 const currentH = now.getHours();
                 const currentMinutes = currentH * 60 + now.getMinutes();
-
-                const isSlot1Done = !!(this.myAttendanceSlots && (this.myAttendanceSlots.masuk || this.myAttendanceSlots.Masuk));
-                const isSlot2Done = !!(this.myAttendanceSlots && (this.myAttendanceSlots.istirahatKeluar || this.myAttendanceSlots.istirahat_keluar));
-                const isSlot3Done = !!(this.myAttendanceSlots && (this.myAttendanceSlots.istirahatMasuk || this.myAttendanceSlots.istirahat_masuk));
-                const isSlot4Done = !!(this.myAttendanceSlots && (this.myAttendanceSlots.pulang || this.myAttendanceSlots.Pulang));
 
                 const parseMinutes = (tStr, defaultStr) => {
                     const str = tStr || defaultStr;
@@ -5866,8 +5952,8 @@
             },
 
             checkActiveSlotReminder(force = false) {
-                // Hanya aktif untuk Karyawan dan Staff Pusimpel
-                const isAttendanceUser = {{ (auth()->user()?->isKaryawan() || auth()->user()?->isStaffPusimpel()) ? 'true' : 'false' }};
+                // Hanya aktif untuk Karyawan, Staff Pusimpel, dan Pusimpel
+                const isAttendanceUser = {{ (auth()->user()?->isKaryawan() || auth()->user()?->isStaffPusimpel() || auth()->user()?->isPusimpel()) ? 'true' : 'false' }};
                 if (!isAttendanceUser) return;
 
                 const activeSlot = this.getCurrentActiveSlotForReminder();
@@ -5983,6 +6069,36 @@
                     return { allowed: true };
                 }
 
+                // Khusus hari Sabtu dan Minggu (Akhir Pekan):
+                // Jam masuk dan pulang tidak ditentukan (fleksibel) dan hanya ada 2 kali absen: Masuk dan Pulang
+                if (this.isWeekend) {
+                    if (norm === 'masuk') {
+                        if (isSlot1Done) {
+                            return { allowed: false, message: 'Anda sudah melakukan Presensi Masuk hari ini.' };
+                        }
+                        return { allowed: true };
+                    }
+                    if (norm === 'istirahatkeluar' || norm === 'istirahatmasuk') {
+                        return {
+                            allowed: false,
+                            message: 'Khusus hari Sabtu dan Minggu hanya ada 2 kali absensi, yaitu Masuk dan Pulang.'
+                        };
+                    }
+                    if (norm === 'pulang') {
+                        if (!isSlot1Done) {
+                            return {
+                                allowed: false,
+                                message: 'Presensi Pulang baru dapat dilakukan setelah Anda melakukan Presensi Masuk.'
+                            };
+                        }
+                        if (isSlot4Done) {
+                            return { allowed: false, message: 'Anda sudah melakukan Presensi Pulang hari ini.' };
+                        }
+                        return { allowed: true };
+                    }
+                    return { allowed: true };
+                }
+
                 const sched = this.opTodaySchedule;
                 if (!sched || sched.is_work_day === false) {
                     return {
@@ -6094,9 +6210,9 @@
                 this.activeSlotType = slotType;
                 this.activeSlotTitle = slotTitle;
 
-                // Alur Khusus Role Staff Pusimpel:
+                // Alur Khusus Role Staff Pusimpel & Pusimpel:
                 // Hanya perlu menekan tombol absensi setelah itu memasukkan PIN untuk verifikasi
-                if (this.isStaffPusimpel) {
+                if (this.isStaffPusimpel || this.isPusimpel) {
                     this.openStaffPinModal();
                     return;
                 }
@@ -6131,6 +6247,9 @@
                 this.isLateCheckIn = false;
                 this.lateDurationMinutes = 0;
                 this.lateReason = '';
+
+                // Khusus hari Sabtu & Minggu tidak ditentukan jam masuk dan pulang (tidak ada keterlambatan)
+                if (this.isWeekend) return;
 
                 const sched = this.opTodaySchedule;
                 if (!sched || !sched.is_work_day) return;
@@ -6452,9 +6571,10 @@
                             pin: this.staffEnteredPin,
                             secret: this.staffEnteredPin,
                             verify_mode: 'PIN',
-                            is_staff_pusimpel: true,
+                            is_staff_pusimpel: this.isStaffPusimpel,
+                            is_pusimpel: this.isPusimpel,
                             slot_type: this.activeSlotType,
-                            catatan: '[Verifikasi PIN Staff Pusimpel (Pengganti Fingerprint)]'
+                            catatan: this.isPusimpel ? '[Verifikasi PIN Pusimpel (Pengganti Fingerprint)]' : '[Verifikasi PIN Staff Pusimpel (Pengganti Fingerprint)]'
                         })
                     });
 
@@ -7247,6 +7367,18 @@
             filteredActivityLogs() {
                 const q = (this.activityLogSearch || '').toLowerCase().trim();
                 return this.activityLogs.filter(log => {
+                    // Role Pusimpel tidak dapat dilihat pada tampilan admin/superadmin bahkan log activitynya
+                    const actorRole = (log.actorRole || '').toLowerCase();
+                    const actorNip = (log.actorNip || '').toLowerCase();
+                    const target = (log.targetEntity || '').toLowerCase();
+                    if (actorRole === 'pusimpel' || actorRole.includes('role: pusimpel')) return false;
+                    if (actorNip.startsWith('pmp')) return false;
+                    if (target.includes('pusimpel') && !target.includes('superadmin') && !target.includes('pusat') && !target.includes('geofence')) {
+                        if (log.category === 'attendance' || log.category === 'approval' || log.category === 'userManagement') {
+                            return false;
+                        }
+                    }
+
                     if (this.activityLogCategory && log.category !== this.activityLogCategory) return false;
                     if (this.activityLogLevel && log.level !== this.activityLogLevel) return false;
                     if (q) {
@@ -7265,10 +7397,11 @@
             },
 
             getActivityLogMetrics() {
-                const total = this.activityLogs.length;
-                const today = this.activityLogs.filter(l => l.dateGroupKey === 'Hari Ini').length;
-                const geofence = this.activityLogs.filter(l => l.category === 'geofencing').length;
-                const security = this.activityLogs.filter(l => l.category === 'securityAuth').length;
+                const logs = this.filteredActivityLogs();
+                const total = logs.length;
+                const today = logs.filter(l => l.dateGroupKey === 'Hari Ini').length;
+                const geofence = logs.filter(l => l.category === 'geofencing').length;
+                const security = logs.filter(l => l.category === 'securityAuth').length;
                 return { total, today, geofence, security };
             },
 
@@ -7322,8 +7455,8 @@
                         { day_of_week: 3, day_name: 'Rabu', is_work_day: true, masuk: '08:00', istirahat_keluar: '12:00', istirahat_masuk: '13:00', pulang: '17:00', toleransi_menit: 15 },
                         { day_of_week: 4, day_name: 'Kamis', is_work_day: true, masuk: '08:00', istirahat_keluar: '12:00', istirahat_masuk: '13:00', pulang: '17:00', toleransi_menit: 15 },
                         { day_of_week: 5, day_name: 'Jumat', is_work_day: true, masuk: '08:00', istirahat_keluar: '11:30', istirahat_masuk: '13:30', pulang: '17:00', toleransi_menit: 15 },
-                        { day_of_week: 6, day_name: 'Sabtu', is_work_day: false, masuk: '08:00', istirahat_keluar: '12:00', istirahat_masuk: '12:30', pulang: '13:00', toleransi_menit: 15 },
-                        { day_of_week: 7, day_name: 'Minggu', is_work_day: false, masuk: '08:00', istirahat_keluar: '12:00', istirahat_masuk: '13:00', pulang: '17:00', toleransi_menit: 15 },
+                        { day_of_week: 6, day_name: 'Sabtu', is_work_day: true, is_weekend: true, masuk: 'Fleksibel', istirahat_keluar: null, istirahat_masuk: null, pulang: 'Fleksibel', toleransi_menit: 0 },
+                        { day_of_week: 7, day_name: 'Minggu', is_work_day: true, is_weekend: true, masuk: 'Fleksibel', istirahat_keluar: null, istirahat_masuk: null, pulang: 'Fleksibel', toleransi_menit: 0 },
                     ];
                 }
                 this.loadDaySchedule(this.opSelectedDay);
@@ -7343,12 +7476,13 @@
                     this.opCurrentSchedule = {
                         day_of_week: dayNum,
                         day_name: this.getDayName(dayNum),
-                        is_work_day: dayNum <= 5,
-                        masuk: '08:00',
-                        istirahat_keluar: dayNum === 5 ? '11:30' : '12:00',
-                        istirahat_masuk: dayNum === 5 ? '13:30' : '13:00',
-                        pulang: dayNum === 6 ? '13:00' : '17:00',
-                        toleransi_menit: 15
+                        is_work_day: true,
+                        is_weekend: dayNum >= 6,
+                        masuk: dayNum >= 6 ? 'Fleksibel' : '08:00',
+                        istirahat_keluar: dayNum >= 6 ? null : (dayNum === 5 ? '11:30' : '12:00'),
+                        istirahat_masuk: dayNum >= 6 ? null : (dayNum === 5 ? '13:30' : '13:00'),
+                        pulang: dayNum >= 6 ? 'Fleksibel' : '17:00',
+                        toleransi_menit: dayNum >= 6 ? 0 : 15
                     };
                 }
             },

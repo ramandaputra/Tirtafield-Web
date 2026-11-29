@@ -116,6 +116,7 @@ class WebDashboardController extends Controller
             'direktur'      => 'D001',
             'staffIT'       => 'P242101',
             'staffPusimpel' => 'SP001',
+            'pusimpel'      => 'PMP001',
         ];
 
         $targetNik = $nikMap[$role] ?? 'P242101';
@@ -176,8 +177,8 @@ class WebDashboardController extends Controller
             ['day_of_week' => 3, 'day_name' => 'Rabu', 'is_work_day' => true, 'masuk' => '08:00', 'istirahat_keluar' => '12:00', 'istirahat_masuk' => '13:00', 'pulang' => '17:00', 'toleransi_menit' => 15],
             ['day_of_week' => 4, 'day_name' => 'Kamis', 'is_work_day' => true, 'masuk' => '08:00', 'istirahat_keluar' => '12:00', 'istirahat_masuk' => '13:00', 'pulang' => '17:00', 'toleransi_menit' => 15],
             ['day_of_week' => 5, 'day_name' => 'Jumat', 'is_work_day' => true, 'masuk' => '08:00', 'istirahat_keluar' => '11:30', 'istirahat_masuk' => '13:30', 'pulang' => '17:00', 'toleransi_menit' => 15],
-            ['day_of_week' => 6, 'day_name' => 'Sabtu', 'is_work_day' => false, 'masuk' => '08:00', 'istirahat_keluar' => '12:00', 'istirahat_masuk' => '12:30', 'pulang' => '13:00', 'toleransi_menit' => 15],
-            ['day_of_week' => 7, 'day_name' => 'Minggu', 'is_work_day' => false, 'masuk' => '08:00', 'istirahat_keluar' => '12:00', 'istirahat_masuk' => '13:00', 'pulang' => '17:00', 'toleransi_menit' => 15],
+            ['day_of_week' => 6, 'day_name' => 'Sabtu', 'is_work_day' => true, 'is_weekend' => true, 'masuk' => 'Fleksibel', 'istirahat_keluar' => null, 'istirahat_masuk' => null, 'pulang' => 'Fleksibel', 'toleransi_menit' => 0],
+            ['day_of_week' => 7, 'day_name' => 'Minggu', 'is_work_day' => true, 'is_weekend' => true, 'masuk' => 'Fleksibel', 'istirahat_keluar' => null, 'istirahat_masuk' => null, 'pulang' => 'Fleksibel', 'toleransi_menit' => 0],
         ];
 
         if (empty($systemSettings['operational_hours']['daily_schedules'])) {
@@ -186,6 +187,8 @@ class WebDashboardController extends Controller
 
         // Tentukan jadwal jam operasional hari ini sesuai konfigurasi Superadmin
         $dayOfWeekIso = Carbon::now('Asia/Jakarta')->dayOfWeekIso; // 1 = Senin, ..., 7 = Minggu
+        $isWeekend = ($dayOfWeekIso >= 6);
+
         $todaySchedule = null;
         foreach ($systemSettings['operational_hours']['daily_schedules'] as $ds) {
             if (($ds['day_of_week'] ?? 0) === $dayOfWeekIso) {
@@ -195,6 +198,17 @@ class WebDashboardController extends Controller
         }
         if (!$todaySchedule) {
             $todaySchedule = $defaultDailySchedules[$dayOfWeekIso - 1] ?? $defaultDailySchedules[0];
+        }
+
+        // Khusus hari Sabtu dan Minggu tidak ditentukan jam masuk dan jam pulang (fleksibel)
+        if ($isWeekend) {
+            $todaySchedule['is_work_day'] = true;
+            $todaySchedule['is_weekend'] = true;
+            $todaySchedule['masuk'] = 'Fleksibel';
+            $todaySchedule['pulang'] = 'Fleksibel';
+            $todaySchedule['toleransi_menit'] = 0;
+            $todaySchedule['istirahat_keluar'] = null;
+            $todaySchedule['istirahat_masuk'] = null;
         }
         if (!isset($systemSettings['operational_hours']['auto_lock_outside'])) {
             $systemSettings['operational_hours']['auto_lock_outside'] = true;
@@ -300,15 +314,25 @@ class WebDashboardController extends Controller
             ->get();
 
         // Pengajuan approval diambil langsung dari database tirtafield tabel presensi
-        // Aturan: Hanya superadmin (staffIT) yang dapat melihat riwayat absensi staff pusimpel, admin (direktur) tidak bisa
+        // Aturan Hak Akses:
+        // 1. Role "Pusimpel" tidak dapat dilihat pada tampilan admin/superadmin bahkan log activitynya
+        // 2. Hanya superadmin (staffIT) yang dapat melihat riwayat absensi staff pusimpel, admin (direktur) tidak bisa
         $isAdmin = $user && $user->isDirektur() && !$user->isStaffIT();
-        $staffPusimpelNiks = User::where('role', 'staffPusimpel')->pluck('nik');
+        $pusimpelNiks = User::whereIn('role', ['pusimpel', 'Pusimpel'])->pluck('nik')->toArray();
+        $staffPusimpelNiks = User::where('role', 'staffPusimpel')->pluck('nik')->toArray();
 
-        // 1. Pending: Semua pengajuan yang masih menunggu persetujuan (termasuk dari lembur dini hari atau hari sebelumnya)
+        // NIK yang disembunyikan dari tampilan manajerial:
+        // Bagi Admin (Direktur): sembunyikan role Pusimpel dan role Staff Pusimpel
+        // Bagi Superadmin (Staff IT): sembunyikan role Pusimpel
+        $hiddenNiks = $isAdmin 
+            ? array_unique(array_merge($pusimpelNiks, $staffPusimpelNiks)) 
+            : $pusimpelNiks;
+
+        // 1. Pending: Semua pengajuan yang masih menunggu persetujuan
         $pendingApprovalsQuery = Presensi::with('user.office')
             ->whereRaw('LOWER(approval_status) = ?', ['pending']);
-        if ($isAdmin) {
-            $pendingApprovalsQuery->whereNotIn('nik', $staffPusimpelNiks);
+        if (!empty($hiddenNiks)) {
+            $pendingApprovalsQuery->whereNotIn('nik', $hiddenNiks);
         }
         $pendingApprovals = $pendingApprovalsQuery->orderBy('id', 'desc')->get();
 
@@ -322,8 +346,8 @@ class WebDashboardController extends Controller
                           ->whereDate('tanggal', $today);
                   });
             });
-        if ($isAdmin) {
-            $approvedApprovalsQuery->whereNotIn('nik', $staffPusimpelNiks);
+        if (!empty($hiddenNiks)) {
+            $approvedApprovalsQuery->whereNotIn('nik', $hiddenNiks);
         }
         $approvedApprovals = $approvedApprovalsQuery->orderBy('id', 'desc')->get();
 
@@ -337,8 +361,8 @@ class WebDashboardController extends Controller
                           ->whereDate('tanggal', $today);
                   });
             });
-        if ($isAdmin) {
-            $rejectedApprovalsQuery->whereNotIn('nik', $staffPusimpelNiks);
+        if (!empty($hiddenNiks)) {
+            $rejectedApprovalsQuery->whereNotIn('nik', $hiddenNiks);
         }
         $rejectedApprovals = $rejectedApprovalsQuery->orderBy('id', 'desc')->get();
 
@@ -346,10 +370,10 @@ class WebDashboardController extends Controller
         $statsHadirQuery = Presensi::whereDate('tanggal', $today)->where('slot_type', 'masuk');
         $statsTepatQuery = Presensi::whereDate('tanggal', $today)->where('slot_type', 'masuk')->where('status', 'NOT LIKE', '%Terlambat%');
         $statsTerlambatQuery = Presensi::whereDate('tanggal', $today)->where('slot_type', 'masuk')->where('status', 'LIKE', '%Terlambat%');
-        if ($isAdmin) {
-            $statsHadirQuery->whereNotIn('nik', $staffPusimpelNiks);
-            $statsTepatQuery->whereNotIn('nik', $staffPusimpelNiks);
-            $statsTerlambatQuery->whereNotIn('nik', $staffPusimpelNiks);
+        if (!empty($hiddenNiks)) {
+            $statsHadirQuery->whereNotIn('nik', $hiddenNiks);
+            $statsTepatQuery->whereNotIn('nik', $hiddenNiks);
+            $statsTerlambatQuery->whereNotIn('nik', $hiddenNiks);
         }
 
         $terlambatHariIni = $statsTerlambatQuery->count();
@@ -370,14 +394,18 @@ class WebDashboardController extends Controller
                 $q->whereDate('tanggal', $today)
                   ->orWhereDate('waktu', $today);
             });
-        if ($isAdmin) {
-            $recentAttendancesQuery->whereNotIn('nik', $staffPusimpelNiks);
+        if (!empty($hiddenNiks)) {
+            $recentAttendancesQuery->whereNotIn('nik', $hiddenNiks);
         }
         $recentAttendances = $recentAttendancesQuery->orderBy('waktu', 'desc')
             ->take(25)
             ->get();
 
-        $allEmployees = User::where('is_active', true)->orderBy('id', 'asc')->get();
+        // Daftar seluruh pegawai yang dapat dilihat admin/superadmin: sembunyikan role Pusimpel
+        $allEmployees = User::where('is_active', true)
+            ->whereNotIn('role', ['pusimpel', 'Pusimpel'])
+            ->orderBy('id', 'asc')
+            ->get();
         $bidangList = Bidang::with('seksi')->orderBy('urutan', 'asc')->get();
 
         return view('dashboard.index', compact(
@@ -396,7 +424,8 @@ class WebDashboardController extends Controller
             'allEmployees',
             'bidangList',
             'todaySchedule',
-            'isOvernightActive'
+            'isOvernightActive',
+            'isWeekend'
         ));
     }
 
@@ -412,7 +441,10 @@ class WebDashboardController extends Controller
         $role = trim($request->input('role', ''));
         $department = trim($request->input('department', ''));
 
-        $query = User::with('office')->where('is_active', true);
+        // Role Pusimpel tidak dapat dilihat pada tampilan admin/superadmin
+        $query = User::with('office')
+            ->where('is_active', true)
+            ->whereNotIn('role', ['pusimpel', 'Pusimpel']);
 
         if (!empty($q)) {
             $query->where(function ($sub) use ($q) {
@@ -452,9 +484,17 @@ class WebDashboardController extends Controller
         $query = Presensi::with('user.office');
         $today = Carbon::now('Asia/Jakarta')->toDateString();
 
+        // Role Pusimpel tidak dapat dilihat pada tampilan approval admin maupun superadmin
+        $pusimpelNiks = User::whereIn('role', ['pusimpel', 'Pusimpel'])->pluck('nik')->toArray();
         if ($isAdmin) {
-            $staffPusimpelNiks = User::where('role', 'staffPusimpel')->pluck('nik');
-            $query->whereNotIn('nik', $staffPusimpelNiks);
+            $staffPusimpelNiks = User::where('role', 'staffPusimpel')->pluck('nik')->toArray();
+            $hiddenNiks = array_unique(array_merge($pusimpelNiks, $staffPusimpelNiks));
+        } else {
+            $hiddenNiks = $pusimpelNiks;
+        }
+
+        if (!empty($hiddenNiks)) {
+            $query->whereNotIn('nik', $hiddenNiks);
         }
 
         if ($status === 'pending') {

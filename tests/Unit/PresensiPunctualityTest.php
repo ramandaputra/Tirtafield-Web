@@ -145,5 +145,38 @@ class PresensiPunctualityTest extends TestCase
         $this->assertEquals('Terlambat (25 Menit)', $res['label']);
         $this->assertEquals(25, $res['late_minutes']);
     }
+
+    /**
+     * Test Sabtu dan Minggu: tidak ditentukan jam masuk dan jam pulang (bebas/fleksibel),
+     * tidak ada keterlambatan kapan pun presensi dilakukan
+     */
+    public function test_saturday_and_sunday_flexible_punctuality(): void
+    {
+        // 2026-11-14 is a Saturday (ISO day 6)
+        $satMorning = Presensi::evaluatePunctuality('2026-11-14 06:45:00', 'masuk');
+        $this->assertFalse($satMorning['is_late']);
+        $this->assertEquals('Tepat Waktu', $satMorning['label']);
+
+        $satLateMorning = Presensi::evaluatePunctuality('2026-11-14 10:30:00', 'masuk');
+        $this->assertFalse($satLateMorning['is_late']);
+        $this->assertEquals('Tepat Waktu', $satLateMorning['label']);
+
+        $satAfternoon = Presensi::evaluatePunctuality('2026-11-14 15:45:00', 'pulang');
+        $this->assertFalse($satAfternoon['is_late']);
+        $this->assertEquals('Tepat Waktu', $satAfternoon['label']);
+
+        // 2026-11-15 is a Sunday (ISO day 7)
+        $sunMorning = Presensi::evaluatePunctuality('2026-11-15 09:00:00', 'masuk');
+        $this->assertFalse($sunMorning['is_late']);
+        $this->assertEquals('Tepat Waktu', $sunMorning['label']);
+
+        $sunNoon = Presensi::evaluatePunctuality('2026-11-15 12:15:00', 'masuk');
+        $this->assertFalse($sunNoon['is_late']);
+        $this->assertEquals('Tepat Waktu', $sunNoon['label']);
+
+        $sunEvening = Presensi::evaluatePunctuality('2026-11-15 19:20:00', 'pulang');
+        $this->assertFalse($sunEvening['is_late']);
+        $this->assertEquals('Tepat Waktu', $sunEvening['label']);
+    }
 }
 

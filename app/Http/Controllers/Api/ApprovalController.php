@@ -45,11 +45,24 @@ class ApprovalController extends Controller
         $isAdmin = ($caller && $caller->isDirektur()) || $role === 'direktur' || $actorRole === 'direktur';
         $isSuperadmin = ($caller && $caller->isStaffIT()) || $role === 'staffIT' || $actorRole === 'staffIT';
 
-        // Validasi Otorisasi: Hanya superadmin yang dapat melihat riwayat absensi staff pusimpel, admin tidak bisa
+        // Validasi Otorisasi:
+        // 1. Role Pusimpel tidak dapat dilihat pada tampilan admin/superadmin
+        // 2. Hanya superadmin yang dapat melihat riwayat absensi staff pusimpel, admin tidak bisa
+        $pusimpelNiks = User::whereIn('role', ['pusimpel', 'Pusimpel'])->pluck('nik')->toArray();
+
         if (!empty($userId)) {
             $targetUser = User::where('id', $userId)->orWhere('nik', $userId)->first();
+            $isSelf = ($caller && ($caller->id == $targetUser?->id || $caller->nik === $targetUser?->nik));
+
+            if ($targetUser && $targetUser->isPusimpel() && !$isSelf) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Role Pusimpel tidak dapat dilihat pada tampilan admin/superadmin.',
+                    'data'    => [],
+                ], 403);
+            }
+
             if ($targetUser && $targetUser->isStaffPusimpel()) {
-                $isSelf = ($caller && ($caller->id == $targetUser->id || $caller->nik === $targetUser->nik));
                 if ($isAdmin && !$isSuperadmin && !$isSelf) {
                     return response()->json([
                         'success' => false,
@@ -63,8 +76,8 @@ class ApprovalController extends Controller
         $query = Presensi::whereNotNull('approval_status')
             ->where('approval_status', '!=', '');
 
-        // Jika role karyawan atau staffPusimpel, batasi hanya permohonan miliknya sendiri
-        if (in_array($role, ['karyawan', 'staffPusimpel']) && !empty($userId)) {
+        // Jika role karyawan, staffPusimpel, atau pusimpel, batasi hanya permohonan miliknya sendiri
+        if (in_array($role, ['karyawan', 'staffPusimpel', 'pusimpel']) && !empty($userId)) {
             $query->where(function ($q) use ($userId) {
                 $q->where('pgw_id', $userId)
                   ->orWhere('nik', $userId);
@@ -86,9 +99,14 @@ class ApprovalController extends Controller
                   });
             });
 
+            // Sembunyikan role Pusimpel dari tampilan admin dan superadmin
+            if (!empty($pusimpelNiks)) {
+                $query->whereNotIn('nik', $pusimpelNiks);
+            }
+
             if ($isAdmin && !$isSuperadmin) {
                 // Admin tidak bisa melihat riwayat presensi / pengajuan approval staff pusimpel
-                $staffPusimpelNiks = User::where('role', 'staffPusimpel')->pluck('nik');
+                $staffPusimpelNiks = User::where('role', 'staffPusimpel')->pluck('nik')->toArray();
                 $query->whereNotIn('nik', $staffPusimpelNiks);
             }
         }
@@ -207,8 +225,13 @@ class ApprovalController extends Controller
             $name   = $name ?: $user->name;
         }
 
+        $isPusimpel = ($user && $user->isPusimpel())
+            || (auth()->check() && auth()->user()->isPusimpel())
+            || $request->boolean('is_pusimpel');
+
         $isStaffPusimpel = ($user && $user->isStaffPusimpel())
             || (auth()->check() && auth()->user()->isStaffPusimpel())
+            || $isPusimpel
             || $request->input('verify_mode') === 'PIN'
             || $request->boolean('is_staff_pusimpel');
 
@@ -274,14 +297,14 @@ class ApprovalController extends Controller
             'catatan'         => $catatan,
             'status'          => 'Tepat Waktu',
             'approval_status' => $isStaffPusimpel ? 'approved' : 'pending',
-            'reviewed_by'     => $isStaffPusimpel ? 'Sistem (Otomatis - Staff Pusimpel)' : null,
+            'reviewed_by'     => $isStaffPusimpel ? ($isPusimpel ? 'Sistem (Otomatis - Pusimpel)' : 'Sistem (Otomatis - Staff Pusimpel)') : null,
             'reviewed_at'     => $isStaffPusimpel ? Carbon::now('Asia/Jakarta') : null,
             'tipe_pengajuan'  => $tipePengajuan,
         ]);
 
         return response()->json([
             'success' => true,
-            'message' => $isStaffPusimpel ? 'Presensi Staff Pusimpel berhasil dicatat dan otomatis disetujui.' : 'Pengajuan presensi berhasil disimpan ke sistem.',
+            'message' => $isStaffPusimpel ? 'Presensi berhasil dicatat dan otomatis disetujui.' : 'Pengajuan presensi berhasil disimpan ke sistem.',
             'data'    => [
                 'id'        => (string)$presensi->id,
                 'status'    => $isStaffPusimpel ? 'approved' : 'pending',
@@ -318,8 +341,16 @@ class ApprovalController extends Controller
             ], 404);
         }
 
-        // Staff Pusimpel tidak memerlukan persetujuan
+        // Role Pusimpel dan Staff Pusimpel tidak memerlukan persetujuan
         $targetUser = User::where('nik', $presensi->nik)->orWhere('id', $presensi->pgw_id)->first();
+        if ($targetUser && $targetUser->isPusimpel()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Presensi role Pusimpel otomatis disetujui dan tidak dapat diubah oleh admin/superadmin.',
+                'data'    => null,
+            ], 403);
+        }
+
         if ($targetUser && $targetUser->isStaffPusimpel()) {
             return response()->json([
                 'success' => false,

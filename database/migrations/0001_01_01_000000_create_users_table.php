@@ -18,7 +18,7 @@ return new class extends Migration
             $table->string('email', 150)->nullable();
             $table->string('pin', 50)->default('123456');
             $table->string('password', 255)->default('123456');
-            $table->enum('role', ['karyawan', 'direktur', 'staffIT', 'staffPusimpel'])->default('karyawan');
+            $table->enum('role', ['karyawan', 'direktur', 'staffIT', 'staffPusimpel', 'pusimpel'])->default('karyawan');
             $table->string('department', 100)->default('Bidang Hubungan Langganan');
             $table->string('position', 100)->default('Seksi Pembacaan Meter');
             $table->string('phone', 30)->nullable()->default('081234567890');

@@ -20,8 +20,16 @@ class BlackboxTestingSuiteTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Set default weekday (Wednesday) so standard 4-slot weekday test cases are deterministic
+        Carbon::setTestNow(Carbon::parse('2026-11-25 08:30:00', 'Asia/Jakarta'));
         // Seed database awal untuk pengujian
         $this->seed();
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
     }
 
     /*

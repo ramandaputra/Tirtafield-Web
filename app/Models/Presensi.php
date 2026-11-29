@@ -217,7 +217,17 @@ class Presensi extends Model
         $defaultToleransi = (int)($settings['toleransi_menit'] ?? 15);
         $dailySchedules = $settings['daily_schedules'] ?? [];
 
+        // Khusus hari Sabtu dan Minggu tidak ditentukan jam masuk dan jam pulang (fleksibel)
         $dayOfWeek = $dt->dayOfWeekIso; // 1 = Senin ... 7 = Minggu
+        if ($dayOfWeek >= 6) {
+            return [
+                'is_late'      => false,
+                'status'       => 'Tepat Waktu',
+                'label'        => 'Tepat Waktu',
+                'late_minutes' => null,
+            ];
+        }
+
         $daySchedule = null;
         foreach ($dailySchedules as $ds) {
             if (($ds['day_of_week'] ?? 0) === $dayOfWeek) {

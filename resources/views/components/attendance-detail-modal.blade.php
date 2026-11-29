@@ -67,13 +67,13 @@
                             </template>
 
                             <!-- Review Status & Reviewer Info -->
-                            <template x-if="detailData.resolved_role === 'staffPusimpel' || (detailData.review_notes && detailData.review_notes.includes('Staff Pusimpel')) || (detailData.reviewed_by && detailData.reviewed_by.includes('Staff Pusimpel'))">
+                            <template x-if="detailData.resolved_role === 'staffPusimpel' || detailData.resolved_role === 'pusimpel' || (detailData.review_notes && detailData.review_notes.includes('Pusimpel')) || (detailData.reviewed_by && detailData.reviewed_by.includes('Pusimpel'))">
                                 <div class="w-full px-2.5 py-1 rounded-lg text-[10.5px] font-bold bg-[#DCFCE7] text-[#16A34A] border border-emerald-300/50 flex items-center space-x-1.5">
                                     <span class="material-symbols-rounded text-xs shrink-0 leading-none">verified</span>
-                                    <span class="truncate min-w-0">Otomatis Disetujui (Staff Pusimpel tidak memerlukan persetujuan)</span>
+                                    <span class="truncate min-w-0">Otomatis Disetujui (Role Pusimpel tidak memerlukan persetujuan)</span>
                                 </div>
                             </template>
-                            <template x-if="!detailData.isApproval && detailData.approval_status === 'approved' && detailData.resolved_role !== 'staffPusimpel' && !(detailData.reviewed_by && detailData.reviewed_by.includes('Staff Pusimpel'))">
+                            <template x-if="!detailData.isApproval && detailData.approval_status === 'approved' && !['staffPusimpel', 'pusimpel'].includes(detailData.resolved_role) && !(detailData.reviewed_by && detailData.reviewed_by.includes('Pusimpel'))">
                                 <div class="w-full px-2.5 py-1 rounded-lg text-[10.5px] font-bold bg-[#DCFCE7] text-[#16A34A] border border-emerald-300/50 flex items-center space-x-1.5">
                                     <span class="material-symbols-rounded text-xs shrink-0 leading-none">check_circle</span>
                                     <span class="truncate min-w-0">Disetujui<span x-show="detailData.reviewed_at" x-text="' pada pukul ' + (detailData.reviewed_at.includes(' ') ? detailData.reviewed_at.split(' ')[1] : detailData.reviewed_at) + ' WIB'"></span> oleh <span x-text="detailData.reviewed_by || 'Direktur'"></span></span>
@@ -325,7 +325,7 @@
 
             <!-- Modal Footer Actions -->
             <div class="p-3 border-t border-slate-100 bg-[#FAF8FF]">
-                <template x-if="detailData.isApproval && detailData.resolved_role !== 'staffPusimpel'">
+                <template x-if="detailData.isApproval && !['staffPusimpel', 'pusimpel'].includes(detailData.resolved_role)">
                     <div class="grid grid-cols-2 gap-2">
                         <button type="button"
                             @click="detailModal = false; reviewApprovalModal(detailData.id, 'rejected', detailData.userName, detailData.tipe_pengajuan || detailData.slotTitle)"
@@ -342,7 +342,7 @@
                     </div>
                 </template>
 
-                <template x-if="!detailData.isApproval || detailData.resolved_role === 'staffPusimpel'">
+                <template x-if="!detailData.isApproval || ['staffPusimpel', 'pusimpel'].includes(detailData.resolved_role)">
                     <button type="button" @click="detailModal = false"
                         class="w-full py-2.5 bg-[#00288E] hover:bg-[#001f70] text-white font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center justify-center space-x-1">
                         <span class="material-symbols-rounded text-base">close</span>

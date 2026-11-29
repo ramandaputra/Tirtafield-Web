@@ -425,6 +425,17 @@ class FingerprintSimulationController extends Controller
             ->pluck('slot_type')
             ->toArray();
 
+        // Khusus hari Sabtu dan Minggu hanya ada 2 kali absensi: Masuk dan Pulang
+        if ($now->dayOfWeekIso >= 6) {
+            if (!in_array('masuk', $existing)) {
+                return 'masuk';
+            }
+            if (!in_array('pulang', $existing)) {
+                return 'pulang';
+            }
+            return 'pulang';
+        }
+
         $hour = $now->hour;
         $minute = $now->minute;
         $decimalTime = $hour + ($minute / 60.0);

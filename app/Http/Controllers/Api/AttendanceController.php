@@ -59,7 +59,13 @@ class AttendanceController extends Controller
             ->orderBy('waktu', 'asc')
             ->get();
 
-        $slots = [
+        $nowJakarta = Carbon::now('Asia/Jakarta');
+        $isWeekend = ($nowJakarta->dayOfWeekIso >= 6);
+
+        $slots = $isWeekend ? [
+            'masuk'  => null,
+            'pulang' => null,
+        ] : [
             'masuk'           => null,
             'istirahatKeluar' => null,
             'istirahatMasuk'  => null,
@@ -114,6 +120,19 @@ class AttendanceController extends Controller
             ], 400);
         }
 
+        $nowTime = Carbon::now('Asia/Jakarta');
+        $isWeekend = ($nowTime->dayOfWeekIso >= 6);
+
+        // Khusus hari Sabtu dan Minggu hanya ada 2 kali absensi: Masuk dan Pulang
+        $normSlot = strtolower(str_replace(['_', ' ', '-'], '', $slotType));
+        if ($isWeekend && in_array($normSlot, ['istirahatkeluar', 'istirahatmasuk'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Khusus hari Sabtu dan Minggu hanya ada 2 kali absensi, yaitu Masuk dan Pulang.',
+                'data'    => null,
+            ], 400);
+        }
+
         // Sinkronkan data pengguna dari database
         $user = User::where('id', $userId)
             ->orWhere('nik', $userNik ?: $userId)
@@ -129,12 +148,15 @@ class AttendanceController extends Controller
             }
         }
 
-        // Penanganan Khusus Role Staff Pusimpel:
-        // Staff Pusimpel tidak memerlukan foto selfie ataupun geolocation (GPS/koordinat).
+        // Penanganan Khusus Role Staff Pusimpel & Pusimpel:
+        // Tidak memerlukan foto selfie ataupun geolocation (GPS/koordinat).
         // Cukup memasukkan PIN verifikasi sebagai pengganti fingerprint langsung.
+        $isPusimpelUser = ($user && $user->isPusimpel());
         $isStaffPusimpel = ($user && $user->isStaffPusimpel())
+            || $isPusimpelUser
             || $request->input('verify_mode') === 'PIN'
-            || $request->boolean('is_staff_pusimpel');
+            || $request->boolean('is_staff_pusimpel')
+            || $request->boolean('is_pusimpel');
 
         if ($isStaffPusimpel) {
             $pin = trim((string)($request->input('pin') ?? $request->input('secret') ?? ''));
@@ -391,7 +413,7 @@ class AttendanceController extends Controller
                 'status'          => $status,
                 'approval_status' => $isStaffPusimpel ? 'approved' : ($request->input('approval_status') ?? 'pending'),
                 'reviewed_at'     => $isStaffPusimpel ? $formattedTime : null,
-                'reviewed_by'     => $isStaffPusimpel ? 'Sistem (Otomatis - Staff Pusimpel)' : null,
+                'reviewed_by'     => $isStaffPusimpel ? ($isPusimpelUser ? 'Sistem (Otomatis - Pusimpel)' : 'Sistem (Otomatis - Staff Pusimpel)') : null,
                 'tipe_pengajuan'  => $tipePengajuan,
             ]
         );
@@ -416,11 +438,25 @@ class AttendanceController extends Controller
         $isAdmin = ($caller && $caller->isDirektur()) || $actorRole === 'direktur';
         $isSuperadmin = ($caller && $caller->isStaffIT()) || $actorRole === 'staffIT';
 
-        // Validasi Hak Akses: Hanya superadmin yang dapat melihat riwayat absensi staff pusimpel, admin tidak bisa
+        // Validasi Hak Akses:
+        // 1. Role Pusimpel tidak dapat dilihat pada tampilan admin maupun superadmin
+        // 2. Hanya superadmin yang dapat melihat riwayat absensi staff pusimpel, admin tidak bisa
+        $pusimpelNiks = User::whereIn('role', ['pusimpel', 'Pusimpel'])->pluck('nik')->toArray();
+
         if (!empty($userId)) {
             $targetUser = User::where('id', $userId)->orWhere('nik', $userId)->first();
+            $isSelf = ($caller && ($caller->id == $targetUser?->id || $caller->nik === $targetUser?->nik));
+
+            // Jika target user adalah role Pusimpel: Admin & Superadmin dilarang melihat riwayatnya
+            if ($targetUser && $targetUser->isPusimpel() && !$isSelf) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Role Pusimpel tidak dapat dilihat pada tampilan admin/superadmin.',
+                    'data'    => [],
+                ], 403);
+            }
+
             if ($targetUser && $targetUser->isStaffPusimpel()) {
-                $isSelf = ($caller && ($caller->id == $targetUser->id || $caller->nik === $targetUser->nik));
                 if ($isAdmin && !$isSuperadmin && !$isSelf) {
                     return response()->json([
                         'success' => false,
@@ -437,10 +473,17 @@ class AttendanceController extends Controller
             $query->where(function ($q) use ($userId) {
                 $q->where('pgw_id', $userId)->orWhere('nik', $userId);
             });
-        } elseif ($isAdmin && !$isSuperadmin) {
-            // Admin tidak bisa melihat riwayat presensi staff pusimpel
-            $staffPusimpelNiks = User::where('role', 'staffPusimpel')->pluck('nik');
-            $query->whereNotIn('nik', $staffPusimpelNiks);
+        } else {
+            // Pada query rekap/daftar umum:
+            // Sembunyikan role Pusimpel dari admin dan superadmin
+            if (!empty($pusimpelNiks)) {
+                $query->whereNotIn('nik', $pusimpelNiks);
+            }
+            if ($isAdmin && !$isSuperadmin) {
+                // Admin tidak bisa melihat riwayat presensi staff pusimpel
+                $staffPusimpelNiks = User::where('role', 'staffPusimpel')->pluck('nik')->toArray();
+                $query->whereNotIn('nik', $staffPusimpelNiks);
+            }
         }
 
         if (!empty($month)) {
@@ -468,8 +511,15 @@ class AttendanceController extends Controller
         $isSuperadmin = ($caller && $caller->isStaffIT()) || $actorRole === 'staffIT';
 
         $baseQuery = Presensi::whereDate('tanggal', $date);
+
+        // Sembunyikan role Pusimpel dari rekap admin dan superadmin
+        $pusimpelNiks = User::whereIn('role', ['pusimpel', 'Pusimpel'])->pluck('nik')->toArray();
+        if (!empty($pusimpelNiks)) {
+            $baseQuery->whereNotIn('nik', $pusimpelNiks);
+        }
+
         if ($isAdmin && !$isSuperadmin) {
-            $staffPusimpelNiks = User::where('role', 'staffPusimpel')->pluck('nik');
+            $staffPusimpelNiks = User::where('role', 'staffPusimpel')->pluck('nik')->toArray();
             $baseQuery->whereNotIn('nik', $staffPusimpelNiks);
         }
 

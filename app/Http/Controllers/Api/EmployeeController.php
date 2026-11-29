@@ -42,7 +42,10 @@ class EmployeeController extends Controller
         $roleFilter = trim($request->input('role') ?? $request->query('role') ?? '');
         $deptFilter = trim($request->input('department') ?? $request->query('department') ?? '');
 
-        $query = User::with('office')->where('is_active', true);
+        // Role Pusimpel tidak dapat dilihat pada tampilan admin/superadmin
+        $query = User::with('office')
+            ->where('is_active', true)
+            ->whereNotIn('role', ['pusimpel', 'Pusimpel']);
 
         if (!empty($q)) {
             $query->where(function ($sub) use ($q) {
@@ -97,6 +100,15 @@ class EmployeeController extends Controller
         $role       = trim($request->input('role') ?? 'karyawan');
         $officeId   = trim($request->input('office_id') ?? $request->input('officeId') ?? 'hq');
         $officeName = trim($request->input('office_name') ?? $request->input('officeName') ?? '');
+
+        // Penetapan role Pusimpel hanya dapat dilakukan langsung melalui database (phpMyAdmin)
+        if (in_array(strtolower($role), ['pusimpel'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Penetapan role Pusimpel hanya dapat dilakukan langsung melalui database (phpMyAdmin).',
+                'data'    => null,
+            ], 403);
+        }
 
         if (empty($nip) || empty($name)) {
             return response()->json([
@@ -185,7 +197,8 @@ class EmployeeController extends Controller
         }
 
         $user = User::where('id', $id)->orWhere('nik', $nip ?: $id)->first();
-        if (!$user) {
+        // Pegawai dengan role Pusimpel tidak dapat diubah/dikelola dari aplikasi (tersembunyi dari admin & superadmin)
+        if (!$user || $user->isPusimpel()) {
             return response()->json([
                 'success' => false,
                 'message' => 'Data pegawai tidak ditemukan.',
@@ -223,7 +236,16 @@ class EmployeeController extends Controller
             $user->password = $newPin;
         }
         if ($request->filled('role')) {
-            $user->role = trim($request->input('role'));
+            $requestedRole = trim($request->input('role'));
+            // Penetapan role Pusimpel hanya dapat dilakukan langsung melalui database (phpMyAdmin)
+            if (in_array(strtolower($requestedRole), ['pusimpel'])) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Penetapan role Pusimpel hanya dapat dilakukan langsung melalui database (phpMyAdmin).',
+                    'data'    => null,
+                ], 403);
+            }
+            $user->role = $requestedRole;
         }
         if ($request->filled('office_id') || $request->filled('officeId')) {
             $user->office_id = trim($request->input('office_id') ?? $request->input('officeId'));
@@ -283,10 +305,17 @@ class EmployeeController extends Controller
         }
 
         $user = User::find($id);
-        if ($user) {
-            $user->is_active = false;
-            $user->save();
+        // Pegawai dengan role Pusimpel tidak dapat dinonaktifkan dari aplikasi
+        if (!$user || $user->isPusimpel()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Data pegawai tidak ditemukan.',
+                'data'    => null,
+            ], 404);
         }
+
+        $user->is_active = false;
+        $user->save();
 
         return response()->json([
             'success' => true,

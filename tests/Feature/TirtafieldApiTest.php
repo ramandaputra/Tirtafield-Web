@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -13,7 +14,15 @@ class TirtafieldApiTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Set default weekday (Wednesday) so standard weekday test cases are deterministic
+        Carbon::setTestNow(Carbon::parse('2026-11-25 08:30:00', 'Asia/Jakarta'));
         $this->seed();
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
     }
 
     public function test_auth_login_with_valid_credentials()

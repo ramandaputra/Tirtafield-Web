@@ -154,7 +154,7 @@
 
     <!-- Mobile-First App Shell (Max width 430px centered, 100% on mobile devices) -->
     <div x-data="{
-        currentTab: '{{ (auth()->user()?->isKaryawan() || auth()->user()?->isStaffPusimpel()) ? 'beranda' : 'dashboard' }}',
+        currentTab: '{{ (auth()->user()?->isKaryawan() || auth()->user()?->isStaffPusimpel() || auth()->user()?->isPusimpel()) ? 'beranda' : 'dashboard' }}',
         setTab(t) {
             this.currentTab = t;
             window.dispatchEvent(new CustomEvent('switch-tab', { detail: t }));
@@ -184,8 +184,8 @@
                         </template>
                     @endif
 
-                    <!-- If on Akun tab for Karyawan or Staff Pusimpel, show Header Title -->
-                    @if (auth()->user()?->isKaryawan() || auth()->user()?->isStaffPusimpel())
+                    <!-- If on Akun tab for Karyawan, Staff Pusimpel, or Pusimpel, show Header Title -->
+                    @if (auth()->user()?->isKaryawan() || auth()->user()?->isStaffPusimpel() || auth()->user()?->isPusimpel())
                         <template x-if="currentTab === 'akun'">
                             <div class="flex items-center space-x-2 w-full min-w-0">
                                 <button type="button" @click="setTab('beranda')" class="p-1.5 -ml-1.5 rounded-full text-slate-700 hover:text-slate-900 hover:bg-slate-100 flex items-center shrink-0 transition-colors">
@@ -201,7 +201,7 @@
                         <div class="flex items-center space-x-3 w-full min-w-0">
                             <!-- Avatar with Online Ring Dot -->
                             <div class="relative shrink-0">
-                                <div class="w-9 h-9 rounded-full {{ auth()->user()?->isDirektur() ? 'ring-2 ring-purple-500' : (auth()->user()?->isStaffIT() ? 'ring-2 ring-teal-500' : (auth()->user()?->isStaffPusimpel() ? 'ring-2 ring-sky-500' : 'ring-2 ring-blue-500')) }} bg-gradient-to-tr from-brandPrimary to-brandSecondary text-white font-bold flex items-center justify-center text-xs shadow-xs overflow-hidden shrink-0">
+                                <div class="w-9 h-9 rounded-full {{ auth()->user()?->isDirektur() ? 'ring-2 ring-purple-500' : (auth()->user()?->isStaffIT() ? 'ring-2 ring-teal-500' : (auth()->user()?->isPusimpel() ? 'ring-2 ring-emerald-500' : (auth()->user()?->isStaffPusimpel() ? 'ring-2 ring-sky-500' : 'ring-2 ring-blue-500'))) }} bg-gradient-to-tr from-brandPrimary to-brandSecondary text-white font-bold flex items-center justify-center text-xs shadow-xs overflow-hidden shrink-0">
                                     @if (auth()->user()?->avatar_url)
                                         <img src="{{ auth()->user()->avatar_url }}" alt="Avatar" class="profile-avatar-img w-full h-full object-cover">
                                     @else
@@ -223,6 +223,13 @@
                                 @elseif (auth()->user()?->isStaffPusimpel())
                                     <div class="font-extrabold text-[15px] tracking-tight text-[#0284C7] font-sans truncate">
                                         ABSENSI STAFF PUSIMPEL
+                                    </div>
+                                    <div class="text-[11.5px] text-[#64748B] font-medium truncate">
+                                        {{ auth()->user()?->name }} · {{ auth()->user()?->nik }}
+                                    </div>
+                                @elseif (auth()->user()?->isPusimpel())
+                                    <div class="font-extrabold text-[15px] tracking-tight text-emerald-700 font-sans truncate">
+                                        ABSENSI PUSIMPEL
                                     </div>
                                     <div class="text-[11.5px] text-[#64748B] font-medium truncate">
                                         {{ auth()->user()?->name }} · {{ auth()->user()?->nik }}
@@ -282,8 +289,8 @@
         <div class="fixed bottom-3 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-40 px-3 pointer-events-none">
             <div class="bg-white/95 backdrop-blur-lg rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.08)] border border-[#DAE2FD] pointer-events-auto p-1 flex items-center justify-around h-15">
                 
-                @if (auth()->user()?->isKaryawan() || auth()->user()?->isStaffPusimpel())
-                    {{-- KARYAWAN & STAFF PUSIMPEL: ONLY 2 TABS (Beranda & Akun) with active dot indicator --}}
+                @if (auth()->user()?->isKaryawan() || auth()->user()?->isStaffPusimpel() || auth()->user()?->isPusimpel())
+                    {{-- KARYAWAN, STAFF PUSIMPEL & PUSIMPEL: ONLY 2 TABS (Beranda & Akun) with active dot indicator --}}
                     <!-- Tab 1: Beranda -->
                     <button type="button" @click="setTab('beranda')"
                         :class="currentTab === 'beranda' ? 'text-brandSecondary font-bold' : 'text-[#64748B] hover:text-slate-800 font-medium'"

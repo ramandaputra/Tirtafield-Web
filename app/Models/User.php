@@ -69,6 +69,11 @@ class User extends Authenticatable
         return in_array($this->role, ['staffPusimpel', 'staff_pusimpel', 'Staff Pusimpel', 'staffpusimpel']);
     }
 
+    public function isPusimpel(): bool
+    {
+        return in_array($this->role, ['pusimpel', 'Pusimpel']);
+    }
+
     /**
      * Verifikasi PIN / Password
      * Ketika pengguna/admin/superadmin mengubah PIN, hanya PIN baru (yang tersimpan di kolom pin)

@@ -158,6 +158,24 @@ class DatabaseSeeder extends Seeder
             ]
         );
 
+        User::updateOrCreate(
+            ['nik' => 'PMP001'],
+            [
+                'name' => 'Petugas Pusimpel',
+                'email' => 'pusimpel.field@tirtakepri.co.id',
+                'pin' => '123456',
+                'password' => '123456',
+                'role' => 'pusimpel',
+                'department' => 'Pusimpel',
+                'position' => 'Pusimpel',
+                'phone' => '081234567891',
+                'office_id' => 'hq',
+                'office_name' => 'Kantor Pusat Perumda Air Minum Tirta Kepri Tanjung Pinang',
+                'status_pegawai' => 'Karyawan Tetap',
+                'is_active' => true,
+            ]
+        );
+
         // 3. Seed Bidang & Seksi
         $bidangData = [
             [
